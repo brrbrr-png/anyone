@@ -101,7 +101,14 @@ test('the late-item demo through a real server: the phones see the chain happen'
   assert.deepEqual([await from(asha), await from(ravi)], [first.name, second.name]);
   const phone = await server.listen(asha.token);
   await server.call(asha.token, 'POST', '/demo/late');
-  await until(async () => await from(asha) === second.name && await from(ravi) === first.name, 'the chain', 4000);
+  // Every phone on screen gets its own question, and taps yes.
+  for (const person of demo.phones) {
+    let plan;
+    await until(async () => { ({ plans: [plan] } = await server.call(person.token, 'GET', '/home')); return plan; }, `the question for ${person.name}`, 4000);
+    assert.equal(await from(asha), first.name, 'nothing has moved yet');
+    await server.call(person.token, 'POST', `/plans/${plan.planId}/answer`, { bookingId: plan.bookingId, yes: true });
+  }
+  assert.deepEqual([await from(asha), await from(ravi)], [second.name, first.name]);
   assert.ok(phone.changes >= 1);
   phone.close();
   assert.equal((await server.call(asha.token, 'POST', '/demo/bookings')).error, 'ALREADY_READY');

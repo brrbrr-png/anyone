@@ -34,7 +34,8 @@ export async function createDemo(pool) {
 //   A  is out, and Asha (the borrower) has it next, for two hours
 //   B  is booked by Ravi (the third helper) for the first hour
 //   C  is free for the first hour only, because someone else has it after that
-// When A is late, Asha needs B, because C isn't free long enough. So Ravi moves to C, and Asha gets B.
+// When A is late, Asha needs B, because C isn't free long enough. So the app asks four people: Asha and Ravi
+// if they agree to move, and both helpers if they can lend B and C. After four yeses, Ravi has C and Asha has B.
 
 async function demoPeople(db, user) {
   const { rowCount } = await db.query('SELECT 1 FROM blocks WHERE id = $1 AND demo FOR UPDATE', [user.block_id]);
@@ -61,7 +62,7 @@ export function prepareLateDemo(pool, user) {
 
     await db.query('UPDATE items SET active = false WHERE type_id = $1 AND owner_id IN (SELECT id FROM users WHERE block_id = $2)', [typeId, user.block_id]);
     const item = async (owner) => (await db.query(
-      'INSERT INTO items (type_id, owner_id, bookable) VALUES ($1, $2, true) RETURNING id', [typeId, owner])).rows[0].id;
+      `INSERT INTO items (type_id, owner_id, model, bookable) VALUES ($1, $2, '2 m', true) RETURNING id`, [typeId, owner])).rows[0].id;
     const [a, b, c] = [await item(first), await item(second), await item(first)];
     const book = async (itemId, person, from, to, status, anyUnit) => (await db.query(
       `INSERT INTO bookings (item_id, borrower_id, during, collect_by, status, any_unit)

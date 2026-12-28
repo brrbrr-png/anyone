@@ -5,7 +5,7 @@ import { sendCode, signIn, signOut, userFromToken } from '../src/auth.js';
 import { cancelBooking } from '../src/bookings.js';
 import { createDemo, makeDemoLate, prepareLateDemo } from '../src/demo.js';
 import { tick } from '../src/worker.js';
-import { code, makeBlock, row, startDatabase } from './helpers.js';
+import { code, everyoneAgrees, makeBlock, row, startDatabase } from './helpers.js';
 
 let pool, stop;
 before(async () => { ({ pool, stop } = await startDatabase()); });
@@ -107,6 +107,8 @@ test('the late-item demo: Ravi moves to make room for Asha, on the phones on scr
   assert.deepEqual([await ownerOf(yours), await ownerOf(other)], [first, second], 'nothing moves before it is late');
   await makeDemoLate(pool, users[1]);
   await tick(pool);
+  assert.deepEqual([await ownerOf(yours), await ownerOf(other)], [first, second], 'nothing moves before everyone agrees');
+  await everyoneAgrees(pool);
   assert.deepEqual([await ownerOf(yours), await ownerOf(other)], [second, first]);
   assert.equal((await row(pool, 'bookings', other)).borrower_id, ravi);
   assert.equal((await row(pool, 'bookings', yours)).borrower_id, asha);

@@ -75,10 +75,34 @@ test('the owner switches bookings off for one item over the web', async () => {
   const { borrower, helpers } = await newDemo();
   const { typeId } = (await call(borrower, 'GET', '/bookable')).list[0];
   const { id } = await call(helpers[0], 'POST', '/items', { typeId, bookable: true });
-  assert.deepEqual(await call(helpers[0], 'PATCH', `/items/${id}`, { bookable: false }), { status: 200, id, bookable: false });
+  assert.deepEqual(await call(helpers[0], 'PATCH', `/items/${id}`, { bookable: false }), { status: 200, id, bookable: false, model: '' });
   assert.ok(!(await call(borrower, 'GET', '/bookable')).list.some((i) => i.id === id));
   assert.equal((await call(borrower, 'PATCH', `/items/${id}`, { bookable: true })).status, 404);
   assert.equal((await call(helpers[0], 'PATCH', `/items/${id}`, {})).status, 400);
+});
+
+test('request, yes, model and away dates over the web', async () => {
+  const { borrower, helpers: [owner, other] } = await newDemo();
+  const { list: types } = await call(borrower, 'GET', '/item-types');
+  const typeId = types.find((t) => t.name === 'Lab coat').id, model = 'Size XXXL';
+  const { id } = await call(owner, 'POST', '/items', { typeId, model, bookable: true });
+  const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
+  const { bookingId, confirmed } = await call(borrower, 'POST', '/bookings', { typeId, model, from: at(2), to: at(4) });
+  assert.equal(confirmed, false);
+  const loan = async () => (await call(owner, 'GET', '/home')).lending.find((k) => k.id === bookingId);
+  assert.deepEqual([(await loan()).confirmed, (await loan()).model], [false, model]);
+  assert.equal((await call(other, 'POST', `/bookings/${bookingId}/confirm`)).status, 403);
+  assert.equal((await call(owner, 'POST', `/bookings/${bookingId}/confirm`)).ok, true);
+  assert.equal((await loan()).confirmed, true);
+
+  assert.equal((await call(owner, 'PATCH', '/me', { awayUntil: at(48) })).ok, true);
+  assert.ok((await call(owner, 'GET', '/home')).me.awayUntil);
+  assert.equal((await call(owner, 'PATCH', '/me', { quiet: false })).ok, true);
+  assert.ok((await call(owner, 'GET', '/home')).me.awayUntil, 'other switches leave it alone');
+  assert.equal((await call(borrower, 'POST', '/bookings', { itemId: id, from: at(5), to: at(6) })).error, 'ALREADY_BOOKED');
+  await call(owner, 'PATCH', '/me', { awayUntil: null });
+  assert.equal((await call(owner, 'GET', '/home')).me.awayUntil, null);
+  assert.equal((await call(borrower, 'POST', '/plans/999999/answer', { bookingId, yes: true })).status, 404);
 });
 
 test('you must be signed in, and one demo block cannot touch another', async () => {
@@ -100,7 +124,7 @@ test('bad input gets a clear answer, never a crash', async () => {
     ['POST', '/asks', {}], ['POST', '/asks', { typeId: 999999 }], ['POST', '/asks', { typeId, minutes: 1 }], ['POST', '/asks', { typeId, minutes: 'x' }],
     ['POST', '/asks', { typeId: [typeId] }], ['POST', '/asks/abc/accept'], ['POST', '/asks/99999999999/accept'],
     ['POST', '/bookings', { itemId: 1, from: 'x', to: 'y' }], ['POST', '/bookings', { itemId: 1, from: { a: 1 }, to: 5 }],
-    ['PATCH', '/me', { quiet: 'yes' }], ['POST', '/push', { endpoint: 'https://localhost/x' }], ['POST', '/login', { email: {}, code: 5 }],
+    ['PATCH', '/me', { quiet: 'yes' }], ['PATCH', '/me', { awayUntil: 'soon' }], ['PATCH', '/me', { awayUntil: '2020-01-01' }], ['POST', '/plans/1/answer', { bookingId: 1, yes: 'yes' }], ['POST', '/push', { endpoint: 'https://localhost/x' }], ['POST', '/login', { email: {}, code: 5 }],
   ];
   for (const [method, path, body] of bad) {
     const { status, message } = await call(borrower, method, path, body);

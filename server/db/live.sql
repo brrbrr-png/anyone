@@ -7,7 +7,9 @@ BEGIN
     UNION SELECT user_id FROM pings WHERE ask_id = NEW.ask_id
     UNION SELECT borrower_id FROM bookings WHERE id = NEW.booking_id
     UNION SELECT i.owner_id FROM bookings b JOIN items i ON i.id = b.item_id WHERE b.id = NEW.booking_id
-    UNION SELECT owner_id FROM items WHERE id = NEW.from_item_id) people;
+    UNION SELECT owner_id FROM items WHERE id = NEW.from_item_id
+    UNION SELECT b.borrower_id FROM plan_moves m JOIN bookings b ON b.id = m.booking_id WHERE m.plan_id = NEW.plan_id
+    UNION SELECT i.owner_id FROM plan_moves m JOIN items i ON i.id = m.to_item_id WHERE m.plan_id = NEW.plan_id) people;
   RETURN NULL;
 END $$;
 

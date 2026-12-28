@@ -1,6 +1,8 @@
 // Shared by the test files. Run them with "npm test", which starts the database first.
 import { randomBytes } from 'node:crypto';
+import { confirmBooking } from '../src/bookings.js';
 import { applySchema, createPool } from '../src/db.js';
+import { answerPlan } from '../src/plans.js';
 
 const CONNECTIONS = 22; // 20 people at once, plus two for the test itself
 
@@ -34,7 +36,8 @@ export async function makeBlock(pool, { helpers = 1, speedup = 1 } = {}) {
   const addUser = (name, role = 'student') => one(
     'INSERT INTO users (block_id, email, name, role) VALUES ($1, $2, $3, $4) RETURNING *', [block.id, `${name}.${tag}@example.edu`, name, role]);
   const addItem = (owner, options = {}) => one(
-    'INSERT INTO items (type_id, owner_id, bookable) VALUES ($1, $2, $3) RETURNING *', [options.typeId ?? type.id, owner.id, options.bookable ?? true]);
+    'INSERT INTO items (type_id, owner_id, bookable, model, club) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+    [options.typeId ?? type.id, owner.id, options.bookable ?? true, options.model ?? '', options.club ?? null]);
 
   const asha = await addUser('asha');
   const admin = await addUser('admin', 'admin');
@@ -78,8 +81,32 @@ export const ageAsk = async (pool, askId, seconds) => {
   await pool.query('UPDATE pings SET sent_at = sent_at - make_interval(secs => $2) WHERE ask_id = $1', [askId, seconds]);
 };
 export const ageBooking = (pool, bookingId, minutes) => pool.query(
-  `UPDATE bookings SET collect_by = collect_by - make_interval(mins => $2),
+  `UPDATE bookings SET collect_by = collect_by - make_interval(mins => $2), confirmed_at = confirmed_at - make_interval(mins => $2),
+     answer_by = answer_by - make_interval(mins => $2), check_by = check_by - make_interval(mins => $2),
      during = tstzrange(lower(during) - make_interval(mins => $2), upper(during) - make_interval(mins => $2)) WHERE id = $1`, [bookingId, minutes]);
+
+export const agePlans = (pool, minutes) => pool.query(
+  `UPDATE plans SET answer_by = answer_by - make_interval(mins => $1) WHERE status = 'asking'`, [minutes]);
+
+// The owner says yes to a booking.
+export async function ownerSaysYes(pool, bookingId) {
+  const { rows: [{ owner_id: userId }] } = await pool.query(
+    'SELECT i.owner_id FROM bookings b JOIN items i ON i.id = b.item_id WHERE b.id = $1', [bookingId]);
+  await confirmBooking(pool, { bookingId, userId });
+  return bookingId;
+}
+
+// Every question that an open plan still waits for: [{ planId, bookingId, userId, role }].
+export const questions = async (pool) => (await pool.query(
+  `SELECT p.id AS "planId", m.booking_id AS "bookingId", x.role, x."userId" FROM plans p JOIN plan_moves m ON m.plan_id = p.id
+   JOIN bookings b ON b.id = m.booking_id JOIN items i ON i.id = m.to_item_id
+   CROSS JOIN LATERAL (VALUES ('borrower', b.borrower_id, m.borrower_yes), ('owner', i.owner_id, m.owner_yes)) x(role, "userId", yes)
+   WHERE p.status = 'asking' AND x.yes IS NULL ORDER BY p.id, m.booking_id, x.role`)).rows;
+
+// Everyone who is asked says yes, one after the other.
+export async function everyoneAgrees(pool) {
+  for (const { role, ...question } of await questions(pool)) await answerPlan(pool, { ...question, yes: true });
+}
 
 export const code = (expected) => (error) => error.code === expected;
 export const soon = (minutes) => new Date(Date.now() + minutes * 60_000);

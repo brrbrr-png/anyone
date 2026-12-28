@@ -38,6 +38,6 @@ async function runOnce(pool, work) {
   }
 }
 
-export const logEvent = (db, { ask = null, booking = null, actor = null, what, note = null, fromItem = null }) =>
-  db.query('INSERT INTO events (ask_id, booking_id, actor_id, what, note, from_item_id) VALUES ($1, $2, $3, $4, $5, $6)',
-    [ask, booking, actor, what, note, fromItem]);
+export const logEvent = (db, { ask = null, booking = null, actor = null, what, note = null, fromItem = null, plan = null }) =>
+  db.query('INSERT INTO events (ask_id, booking_id, actor_id, what, note, from_item_id, plan_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+    [ask, booking, actor, what, note, fromItem, plan]);

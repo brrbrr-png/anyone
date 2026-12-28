@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { acceptAsk, createAsk } from '../src/asks.js';
 import { bookAhead, cancelBooking, gotItBack, handOver, helperFellThrough, pickupCode, reportProblem, settleBooking } from '../src/bookings.js';
 import { repeat, tick } from '../src/worker.js';
-import { ageBooking, code, makeBlock, releaseTogether, row, soon, startDatabase } from './helpers.js';
+import { ageBooking, code, makeBlock, ownerSaysYes, releaseTogether, row, soon, startDatabase } from './helpers.js';
 
 const SECRET = 'test-secret';
 let pool, stop;
@@ -11,7 +11,11 @@ before(async () => { ({ pool, stop } = await startDatabase()); });
 after(() => stop?.());
 
 const status = async (id) => (await row(pool, 'bookings', id)).status;
-const book = (b, user, from, to, item = b.items[0]) => bookAhead(pool, user.id, { itemId: item.id, from: soon(from), to: soon(to) });
+const book = async (b, user, from, to, item = b.items[0]) => {
+  const { bookingId } = await bookAhead(pool, user.id, { itemId: item.id, from: soon(from), to: soon(to) });
+  await ownerSaysYes(pool, bookingId);
+  return { bookingId };
+};
 const pickUp = async (b, bookingId, user) => handOver(pool, SECRET,
   { bookingId, userId: b.owners[0].id, code: await pickupCode(pool, SECRET, { bookingId, userId: user.id }) });
 

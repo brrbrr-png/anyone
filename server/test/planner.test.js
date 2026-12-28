@@ -26,6 +26,24 @@ test('three moves are the most it will make', () => {
   assert.equal(findPlan({ target: 1, units, bookings, maxMoves: 2 }), null);
 });
 
+test('it asks as few people as it can: two club items before one personal item with a longer chain', () => {
+  const club = (id) => ({ ...unit(id), club: 'Robotics Club' });
+  assert.deepEqual(findPlan({ target: 1, units: [unit(B), club(C)], bookings: [booking(1, A, 14, 16)] }), [{ id: 1, from: A, to: C }]);
+  // B to D with two personal owners needs 4 yeses. The three club units need 3.
+  const units = [unit(B), unit(C), club(D), club(5), club(6)];
+  const bookings = [booking(1, A, 14, 18), booking(2, B, 14, 17), booking(3, D, 14, 16), booking(4, 5, 16, 17), booking(5, 6, 17, 18, { canMove: false }), booking(6, C, 17, 18, { canMove: false })];
+  const plan = findPlan({ target: 1, units, bookings });
+  assert.ok(plan.every((m) => m.to > C), JSON.stringify(plan));
+});
+
+test('the wrong model and an owner who is away are never offered', () => {
+  const units = [{ ...unit(B), model: 'fx-82MS' }, { ...unit(C), model: 'FX-991EX' }, { ...unit(D), model: 'fx-991EX', awayUntil: 15 }];
+  const plan = (more) => findPlan({ target: 1, units, bookings: [booking(1, A, 14, 16, more)] })?.[0].to;
+  assert.equal(plan({ model: 'fx-991EX' }), C);
+  assert.equal(plan({ model: null }), B);
+  assert.equal(plan({ model: 'fx-991EX', refused: [100 + C] }), undefined);
+});
+
 test('someone who has the item, or starts soon, is never moved', () => {
   assert.equal(findPlan({ target: 1, units: [unit(B), unit(C)], bookings: [
     booking(1, A, 14, 16), booking(2, B, 14, 16, { canMove: false }), booking(3, C, 14, 16, { canMove: false })] }), null);

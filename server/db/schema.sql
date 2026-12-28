@@ -19,6 +19,7 @@ CREATE TABLE users (
   role             TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'admin')),
   quiet            BOOLEAN NOT NULL DEFAULT false,  -- "don't ask me right now"
   discreet_helper  BOOLEAN NOT NULL DEFAULT false,  -- happy to help with private requests
+  away_until       TIMESTAMPTZ,  -- not in the hostel until then, so their items can't be used
   blocked          BOOLEAN NOT NULL DEFAULT false
 );
 
@@ -36,7 +37,8 @@ CREATE TABLE items (
   type_id   INT NOT NULL REFERENCES item_types,
   owner_id  INT NOT NULL REFERENCES users,  -- the person who hands it over
   club      TEXT,                           -- set when it belongs to a club and the owner looks after it
-  bookable  BOOLEAN NOT NULL DEFAULT false, -- the owner agrees that it can be booked ahead
+  model     TEXT NOT NULL DEFAULT '',       -- such as "Casio fx-991EX", because not every calculator will do
+  bookable  BOOLEAN NOT NULL DEFAULT false, -- people may ask for it ahead. For a club item, this already is the yes
   active    BOOLEAN NOT NULL DEFAULT true
 );
 
@@ -98,6 +100,12 @@ CREATE TABLE bookings (
   start_reminded  BOOLEAN NOT NULL DEFAULT false,  -- both people told that the pickup is close
   reminded     BOOLEAN NOT NULL DEFAULT false,  -- told that the return time is close
   any_unit     BOOLEAN NOT NULL DEFAULT false,  -- they booked a type, so the planner may switch the unit
+  model        TEXT,                            -- the only model they can use. NULL means any model
+  -- Until the owner says yes, a booking is a request that keeps the time free.
+  confirmed_at TIMESTAMPTZ DEFAULT now(),       -- NULL while we wait for the owner
+  answer_by    TIMESTAMPTZ,                     -- when we stop waiting
+  check_by     TIMESTAMPTZ,                     -- we asked "is this still OK?" and wait until then
+  unsure       BOOLEAN NOT NULL DEFAULT false,  -- they didn't answer that, so we look for a backup
   moves        INT NOT NULL DEFAULT 0,          -- how often the planner switched it
   repair_at    TIMESTAMPTZ NOT NULL DEFAULT now(),  -- if the unit is late, when to look for another one (again)
   -- No double bookings: one item can't have two active bookings whose times overlap.
@@ -111,8 +119,8 @@ CREATE TABLE bookings (
 CREATE UNIQUE INDEX one_holder ON bookings (item_id) WHERE status IN ('out', 'late', 'disputed');
 CREATE INDEX bookings_by_borrower ON bookings (borrower_id, status);
 
--- Owners who said "I can't" to a booking, or didn't answer at pickup. They never get that booking again.
--- An owner who says nothing beforehand is not in here: marking an item as bookable already was their yes.
+-- Owners who are out for a booking: they said no, didn't answer the request or at pickup, or are away.
+-- They never get that booking again.
 CREATE TABLE refusals (
   booking_id  INT NOT NULL REFERENCES bookings,
   owner_id    INT NOT NULL REFERENCES users,

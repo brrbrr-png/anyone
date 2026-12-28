@@ -119,7 +119,7 @@ test('after a failure the next try gets through, once', async () => {
   await reserve(b);
   await sent(() => failWith(503));
   await later(6);
-  assert.match((await sent())[b.owners[0].id][0].title, /booked/);
+  assert.match((await sent())[b.owners[0].id][0].title, /Can you lend/);
   await later(9999);
   assert.deepEqual(await sent(), {});
 });
