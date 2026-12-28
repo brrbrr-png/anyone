@@ -10,7 +10,15 @@ async function checkAdmin(db, adminId, userId = adminId) {
   const { rows: [person] } = await db.query(
     `SELECT u.id, u.name, u.role FROM users a JOIN users u ON u.block_id = a.block_id
      WHERE a.id = $1 AND a.role = 'admin' AND NOT a.blocked AND u.id = $2`, [adminId, userId]);
-  return person ?? fail('ADMIN_ONLY', "Only this block's admin can do this.");
+  return person ?? fail('ADMIN_ONLY', 'Only an admin can do this.');
+}
+
+// Someone who was asked can report the request, for example for a rude description. They don't learn who wrote it.
+export async function reportAsk(pool, { askId, reporterId, reason }) {
+  const { rows: [ask] } = await pool.query(
+    'SELECT a.asker_id FROM asks a JOIN pings p ON p.ask_id = a.id WHERE a.id = $1 AND p.user_id = $2', [askId, reporterId]);
+  if (!ask) fail('NOT_ASKED', 'You were not asked about this one.');
+  await reportPerson(pool, { reporterId, reportedId: ask.asker_id, reason });
 }
 
 export async function reportPerson(pool, { reporterId, reportedId, reason }) {
@@ -36,14 +44,20 @@ export async function adminOverview(pool, adminId) {
      FROM reports r JOIN users u ON u.id = r.reported_id JOIN users w ON w.id = r.reporter_id
      WHERE r.status = 'open' AND u.block_id = (SELECT block_id FROM users WHERE id = $1) ORDER BY r.id`, [adminId]);
   const { rows: bookings } = await pool.query(
-    `SELECT b.id, b.status, t.name AS item, o.name AS owner, p.name AS borrower, lower(b.during) AS starts, upper(b.during) AS ends,
+    `SELECT b.id, b.status, t.name AS item, o.name AS owner, o.id AS "ownerId", p.name AS borrower, p.id AS "borrowerId", lower(b.during) AS starts, upper(b.during) AS ends,
             (SELECT json_agg(json_build_object('what', e.what, 'note', e.note, 'at', e.at) ORDER BY e.id)
              FROM events e WHERE e.booking_id = b.id) AS history
      FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
      JOIN users o ON o.id = i.owner_id JOIN users p ON p.id = b.borrower_id
      WHERE b.status IN ('held', 'out', 'late', 'disputed') AND o.block_id = (SELECT block_id FROM users WHERE id = $1)
      ORDER BY array_position(ARRAY['disputed', 'late', 'out', 'held'], b.status), b.id`, [adminId]);
-  return { reports, bookings };
+  // Everyone who can't borrow until an admin allows it.
+  const { rows: stopped } = await pool.query(
+    `SELECT u.id, u.name, u.blocked, (SELECT string_agg(t.name, ', ') FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
+              WHERE b.borrower_id = u.id AND b.status = 'lost' AND NOT b.forgiven) AS lost
+     FROM users u WHERE u.block_id = (SELECT block_id FROM users WHERE id = $1)
+       AND (u.blocked OR EXISTS (SELECT 1 FROM bookings WHERE borrower_id = u.id AND status = 'lost' AND NOT forgiven)) ORDER BY u.name`, [adminId]);
+  return { reports, bookings, stopped };
 }
 
 export function dismissReport(pool, { reportId, adminId }) {
@@ -62,6 +76,15 @@ export function adminRelease(pool, { bookingId, adminId, note }) {
     await checkAdmin(db, adminId, booking.owner_id);
     if (booking.status !== 'held') fail('TOO_LATE', 'This item is not waiting for pickup.');
     await release(db, booking, { actor: adminId, note });
+  });
+}
+
+// Lets someone borrow again after a block or a lost item.
+export function allowPerson(pool, { userId, adminId }) {
+  return transaction(pool, async (db) => {
+    await checkAdmin(db, adminId, userId);
+    await db.query('UPDATE users SET blocked = false WHERE id = $1', [userId]);
+    await db.query(`UPDATE bookings SET forgiven = true WHERE borrower_id = $1 AND status = 'lost'`, [userId]);
   });
 }
 
