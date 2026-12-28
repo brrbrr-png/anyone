@@ -2,17 +2,17 @@
 import { transaction } from './db.js';
 import { fail } from './rules.js';
 
-export const itemTypes = async (pool) => (await pool.query('SELECT id, name, discreet, consumable FROM item_types ORDER BY name')).rows;
+export const itemTypes = async (pool) => (await pool.query('SELECT id, name, group_name AS "group", models, discreet, consumable FROM item_types ORDER BY name')).rows;
 
 export const myItems = async (pool, userId) => (await pool.query(
-  `SELECT i.id, i.type_id AS "typeId", t.name, i.model, i.club, i.bookable FROM items i JOIN item_types t ON t.id = i.type_id
+  `SELECT i.id, i.type_id AS "typeId", t.name, i.model, i.note, i.club, i.bookable FROM items i JOIN item_types t ON t.id = i.type_id
    WHERE i.owner_id = $1 AND i.active ORDER BY t.name, i.id`, [userId])).rows;
 
-export async function addItem(pool, userId, { typeId, model = '', bookable }) {
+export async function addItem(pool, userId, { typeId, model = '', note = '', bookable }) {
   const { rows: [item] } = await pool.query(
-    `INSERT INTO items (type_id, owner_id, model, bookable)
-     SELECT t.id, $2, $4, $3 AND NOT t.discreet AND NOT t.consumable FROM item_types t
-     WHERE t.id = $1 AND (SELECT count(*) FROM items WHERE owner_id = $2 AND active) < 30 RETURNING id`, [typeId, userId, bookable, model]);
+    `INSERT INTO items (type_id, owner_id, model, note, bookable)
+     SELECT t.id, $2, $4, $5, $3 AND NOT t.discreet AND NOT t.consumable FROM item_types t
+     WHERE t.id = $1 AND (SELECT count(*) FROM items WHERE owner_id = $2 AND active) < 30 RETURNING id`, [typeId, userId, bookable, model, note]);
   return item ?? fail('BAD_INPUT', 'Choose an item from the list. You can list up to 30.');
 }
 
@@ -26,14 +26,14 @@ const lockItem = async (db, userId, itemId) => (await db.query(
 
 // "bookable" lets people ask for the item ahead. Switching it off stops new requests, and the bookings
 // that were already made stay. The model can't change while someone counts on it.
-export function changeItem(pool, userId, { itemId, bookable, model }) {
+export function changeItem(pool, userId, { itemId, bookable, model, note }) {
   return transaction(pool, async (db) => {
     const item = await lockItem(db, userId, itemId);
     if (model !== undefined && model !== item.model && (await db.query(IN_USE, [itemId, userId])).rowCount)
       fail('ITEM_BUSY', 'Someone has booked or borrowed this item, so its model cannot change now.');
     const { rows: [changed] } = await db.query(
-      `UPDATE items i SET bookable = $2 AND NOT t.discreet AND NOT t.consumable, model = $3 FROM item_types t
-       WHERE i.id = $1 AND t.id = i.type_id RETURNING i.id, i.bookable, i.model`, [itemId, bookable ?? item.bookable, model ?? item.model]);
+      `UPDATE items i SET bookable = $2 AND NOT t.discreet AND NOT t.consumable, model = $3, note = $4 FROM item_types t
+       WHERE i.id = $1 AND t.id = i.type_id RETURNING i.id, i.bookable, i.model, i.note`, [itemId, bookable ?? item.bookable, model ?? item.model, note ?? item.note]);
     return changed;
   });
 }

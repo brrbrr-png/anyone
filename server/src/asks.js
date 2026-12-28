@@ -11,6 +11,9 @@ const FREE_NOW = `i.active AND NOT EXISTS (
   SELECT 1 FROM bookings b WHERE b.item_id = i.id AND (b.status IN ('out', 'late', 'disputed')
     OR (b.status = 'held' AND b.during && tstzrange(now(), now() + make_interval(mins => $2)))))`;
 
+// True when item "i" can be the model that was asked for. Its owner sees the model, so an item without one also counts.
+const rightModel = (model) => `(${model}::text IS NULL OR i.model = '' OR lower(i.model) = lower(${model}))`;
+
 const AT_HOME = '(u.away_until IS NULL OR u.away_until <= now())';
 
 export async function lockAsk(db, askId) {
@@ -23,22 +26,23 @@ export async function lockAsk(db, askId) {
 
 // ---------- Asking ----------
 
-export function createAsk(pool, userId, { typeId, minutes }) {
+// details: { model, note, place }. All three are optional.
+export function createAsk(pool, userId, { typeId, minutes, ...details }) {
   return transaction(pool, async (db) => {
     await checkCanBorrow(db, userId);
     const { rows: [busy] } = await db.query(
       `SELECT (SELECT count(*) FROM asks WHERE asker_id = $1 AND status = 'open')
             + (SELECT count(*) FROM bookings WHERE borrower_id = $1 AND status = 'held' AND ask_id IS NOT NULL) > 0 AS yes`, [userId]);
     if (busy.yes) fail('ONE_AT_A_TIME', 'Finish your current request before starting another.');
-    return openAsk(db, userId, { typeId, minutes });
+    return openAsk(db, userId, { typeId, minutes, ...details });
   });
 }
 
 // Also used when a late item leaves the next person with nothing. Returns null if they already have an open ask.
-export async function openAsk(db, userId, { typeId, minutes, replaces = null }) {
+export async function openAsk(db, userId, { typeId, minutes, model = null, note = '', place = '', replaces = null }) {
   const { rows: [created] } = await db.query(
-    `INSERT INTO asks (asker_id, type_id, minutes, replaces_booking) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (asker_id) WHERE status = 'open' DO NOTHING RETURNING id`, [userId, typeId, minutes, replaces]);
+    `INSERT INTO asks (asker_id, type_id, minutes, model, note, place, replaces_booking) VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (asker_id) WHERE status = 'open' DO NOTHING RETURNING id`, [userId, typeId, minutes, model, note, place, replaces]);
   if (!created) return null;
   await logEvent(db, { ask: created.id, actor: userId, what: 'asked' });
   return startRound(db, await lockAsk(db, created.id));
@@ -52,7 +56,7 @@ async function startRound(db, ask) {
   const { rows: people } = await db.query(
     `SELECT u.id, mine.club, past.yes, past.asked
      FROM users u
-     JOIN LATERAL (SELECT i.club FROM items i WHERE i.owner_id = u.id AND i.type_id = $1 AND ${FREE_NOW} LIMIT 1) mine ON true
+     JOIN LATERAL (SELECT i.club FROM items i WHERE i.owner_id = u.id AND i.type_id = $1 AND ${rightModel('$10')} AND ${FREE_NOW} LIMIT 1) mine ON true
      CROSS JOIN LATERAL (
        SELECT count(*) FILTER (WHERE status IN ('yes', 'too_late'))::int AS yes,
               count(*) FILTER (WHERE status IN ('yes', 'too_late', 'no', 'ignored'))::int AS asked,
@@ -62,7 +66,7 @@ async function startRound(db, ask) {
        AND (past.today < $6 OR $9) -- a judge may try the demo many times
        AND NOT EXISTS (SELECT 1 FROM pings WHERE ask_id = $7 AND user_id = u.id)
        AND NOT EXISTS (SELECT 1 FROM refusals WHERE booking_id = $8 AND owner_id = u.id)`,
-    [ask.type_id, ask.minutes, ask.block_id, ask.asker_id, ask.discreet, DAILY_ASKS, ask.id, ask.replaces_booking, ask.demo]);
+    [ask.type_id, ask.minutes, ask.block_id, ask.asker_id, ask.discreet, DAILY_ASKS, ask.id, ask.replaces_booking, ask.demo, ask.model]);
   if (!people.length) return expire(db, ask, ask.round ? 'Nobody else to ask' : 'Nobody here has one free');
 
   const { rows: [block] } = await db.query(
@@ -112,7 +116,8 @@ export function cancelAsk(pool, { askId, userId }) {
 
 // ---------- Answering ----------
 
-export function acceptAsk(pool, { askId, userId }) {
+// The helper can suggest another meeting place with their yes.
+export function acceptAsk(pool, { askId, userId, place }) {
   return transaction(pool, async (db) => {
     const ask = await lockAsk(db, askId);
     await checkWasAsked(db, askId, userId);
@@ -125,13 +130,13 @@ export function acceptAsk(pool, { askId, userId }) {
     }
 
     const { rows: [item] } = await db.query(
-      `SELECT i.id FROM items i WHERE i.owner_id = $1 AND i.type_id = $3 AND ${FREE_NOW} ORDER BY i.id LIMIT 1`,
-      [userId, ask.minutes, ask.type_id]);
+      `SELECT i.id FROM items i WHERE i.owner_id = $1 AND i.type_id = $3 AND ${rightModel('$4')} AND ${FREE_NOW}
+       ORDER BY COALESCE(lower(i.model) = lower($4), false) DESC, i.id LIMIT 1`, [userId, ask.minutes, ask.type_id, ask.model]);
     if (!item) fail('ITEM_BUSY', 'Your item is already promised to someone else.');
     const { rows: [booking] } = await db.query(
-      `INSERT INTO bookings (item_id, borrower_id, ask_id, during, collect_by)
-       VALUES ($1, $2, $3, tstzrange(now(), now() + make_interval(mins => $4)), now() + make_interval(secs => $5)) RETURNING id`,
-      [item.id, ask.asker_id, askId, ask.minutes, COLLECT_SECONDS / ask.speedup]).catch(itemWasTaken);
+      `INSERT INTO bookings (item_id, borrower_id, ask_id, during, collect_by, note, place)
+       VALUES ($1, $2, $3, tstzrange(now(), now() + make_interval(mins => $4)), now() + make_interval(secs => $5), $6, $7) RETURNING id`,
+      [item.id, ask.asker_id, askId, ask.minutes, COLLECT_SECONDS / ask.speedup, ask.note, place ?? ask.place]).catch(itemWasTaken);
 
     await db.query(`UPDATE pings SET status = 'yes' WHERE ask_id = $1 AND user_id = $2`, [askId, userId]);
     const cleared = await finishAsk(db, ask, 'matched');
@@ -167,12 +172,13 @@ function itemWasTaken(error) {
 // ---------- Trying again ----------
 
 // The helper fell through, so go back to the people who were willing, or ask new ones.
+// Without a helperId nobody is to blame, for example when nobody recorded the pickup.
 export async function reopenAsk(db, askId, helperId) {
   const ask = await lockAsk(db, askId);
   const { rowCount: hasAnother } = await db.query(
     `SELECT 1 FROM asks WHERE asker_id = $1 AND status = 'open'`, [ask.asker_id]);
   if (ask.status !== 'matched' || hasAnother) return;
-  await db.query(`UPDATE pings SET status = 'ignored' WHERE ask_id = $1 AND user_id = $2`, [askId, helperId]);
+  if (helperId) await db.query(`UPDATE pings SET status = 'ignored' WHERE ask_id = $1 AND user_id = $2`, [askId, helperId]);
   const { rowCount: willing } = await db.query(
     `UPDATE pings p SET status = 'waiting', sent_at = now() FROM users u
      WHERE p.ask_id = $1 AND u.id = p.user_id AND NOT u.quiet AND NOT u.blocked AND ${AT_HOME} AND p.status IN ('cleared', 'too_late')`, [askId]);

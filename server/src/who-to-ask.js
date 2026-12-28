@@ -38,5 +38,5 @@ export function chooseHelpers(people, average, askAll = false) {
 // The "Why me?" line. It never shows anyone's numbers.
 export function whyMe({ type, club, yes, asked }) {
   const has = club ? `You look after the ${club}'s ${type.toLowerCase()}` : `You listed "${type}" as something you can lend`;
-  return asked >= 3 && yes / asked >= 0.5 ? `${has}, and you usually help.` : `${has}, and you live in this block.`;
+  return asked >= 3 && yes / asked >= 0.5 ? `${has}, and you usually help.` : `${has}.`;
 }

@@ -59,13 +59,13 @@ test('one request at a time, even when tapped 10 times at once', async () => {
   assert.ok(results.filter((r) => r.status === 'rejected').every((r) => r.reason.code === 'ONE_AT_A_TIME'));
 });
 
-test('nobody is asked more than 3 times a day, even by 10 requests at once', async () => {
+test('nobody is asked more than 10 times a day, even by 15 requests at once', async () => {
   const b = await makeBlock(pool);
   const people = [];
-  for (let i = 0; i < 10; i++) people.push(await b.addUser(`person${i}`));
+  for (let i = 0; i < 15; i++) people.push(await b.addUser(`person${i}`));
   await Promise.all(people.map((p) => askFor(b, p)));
   const { rows: [{ count }] } = await pool.query('SELECT count(*)::int FROM pings WHERE user_id = $1', [b.owners[0].id]);
-  assert.equal(count, 3);
+  assert.equal(count, 10);
 });
 
 test('quiet and blocked people are left alone', async () => {
