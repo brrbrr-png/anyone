@@ -108,7 +108,8 @@ export function createApi(pool, settings) {
   api.post('/asks/:id/decline', act((req, userId) => declineAsk(pool, { askId: id(req), userId })));
   api.post('/asks/:id/cancel', act(async (req, userId) => { await cancelAsk(pool, { askId: id(req), userId }); }));
 
-  api.post('/bookings', act((req, userId) => bookAhead(pool, userId, { itemId: whole(req.body.itemId, 'item'), from: text(req.body.from, 'from', 40), to: text(req.body.to, 'to', 40) })));
+  api.post('/bookings', act((req, userId) => bookAhead(pool, userId, {
+    ...(req.body.typeId == null ? { itemId: whole(req.body.itemId, 'item') } : { typeId: whole(req.body.typeId, 'item') }), from: text(req.body.from, 'from', 40), to: text(req.body.to, 'to', 40) })));
   api.post('/bookings/:id/cancel', act((req, userId) => cancelBooking(pool, { bookingId: id(req), userId })));
   api.post('/bookings/:id/fell-through', act((req, userId) => helperFellThrough(pool, { bookingId: id(req), userId })));
   api.post('/bookings/:id/hand-over', act((req, userId) => handOver(pool, secret, { bookingId: id(req), userId, code: text(req.body.code, 'code', 4) })));

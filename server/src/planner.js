@@ -3,6 +3,11 @@
 // "Unit" means one real item, such as Ravi's multimeter. Someone who books a type ("any multimeter")
 // can be switched to another unit. If every other unit is taken, the planner looks for a chain:
 // Ravi moves from B to C, so that Asha can move from A to B. All moves are saved together or not at all.
+import { logEvent, transaction } from './db.js';
+
+const HOURS_AHEAD = 6;       // later bookings can wait, because the item may still come back
+const NOTICE_MINUTES = 30;   // nobody else is moved this close to their start time
+const RETRY_SECONDS = 60;    // how long to wait after finding no plan
 export const MAX_MOVES = 3; // every move changes someone's pickup place, so we disturb as few people as we can
 
 // The shortest list of moves that gives the target booking a usable unit, or null if there is none.
@@ -38,4 +43,81 @@ export function findPlan({ target, units, bookings, maxMoves = MAX_MOVES }) {
     if (plan) return plan.map(({ booking, to }) => ({ id: booking.id, from: booking.unit, to }));
   }
   return null;
+}
+
+// ---------- The units of one type in one block ----------
+
+// True when booking "b" can't count on its unit: the last borrower still has it, or it is gone.
+export const UNIT_LOST = `(EXISTS (SELECT 1 FROM bookings o WHERE o.item_id = b.item_id AND o.id <> b.id AND o.status IN ('late', 'disputed'))
+  OR EXISTS (SELECT 1 FROM items WHERE id = b.item_id AND NOT active))`;
+
+// Bookings ahead and the planner take turns for each type in a block. Take this before locking any booking,
+// and never lock an ask after it, because asks are locked before bookings everywhere else.
+export const takeTurn = (db, blockId, typeId) => db.query('SELECT pg_advisory_xact_lock($1, $2)', [blockId, typeId]);
+
+// Units that can be booked ahead. FOR SHARE keeps an owner from removing one while we give it to someone.
+export const usableUnits = async (db, blockId, typeId) => (await db.query(
+  `SELECT i.id, i.owner_id AS owner FROM items i JOIN users u ON u.id = i.owner_id JOIN item_types t ON t.id = i.type_id
+   WHERE u.block_id = $1 AND i.type_id = $2 AND i.active AND i.bookable AND NOT u.blocked AND NOT t.discreet AND NOT t.consumable
+     AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.item_id = i.id AND (b.status IN ('late', 'disputed')
+       OR (b.status = 'out' AND upper(b.during) < now())))
+   ORDER BY i.id FOR SHARE OF i`, [blockId, typeId])).rows;
+
+// ---------- Repairing ----------
+
+// Finds every booking that lost its unit and tries to save it. Returns how many bookings were moved.
+// There is no separate to-do list: what needs repair is worked out from the bookings, so a restart loses nothing.
+export async function repairDue(pool, onError = console.error) {
+  const { rows } = await pool.query(
+    `SELECT b.id, i.type_id, u.block_id FROM bookings b JOIN items i ON i.id = b.item_id JOIN users u ON u.id = i.owner_id
+     WHERE b.status = 'held' AND b.any_unit AND lower(b.during) <= now() + make_interval(hours => $1)
+       AND (b.repair_at <= now() OR lower(b.during) <= now()) AND ${UNIT_LOST}
+     ORDER BY lower(b.during), b.id`, [HOURS_AHEAD]);
+  let moved = 0;
+  for (const lost of rows) {
+    // One booking that goes wrong must not hold up the others.
+    const moves = await repair(pool, lost).catch((error) => { onError(error); return 0; });
+    if (!moves) await pool.query('UPDATE bookings SET repair_at = now() + make_interval(secs => $2) WHERE id = $1', [lost.id, RETRY_SECONDS]);
+    moved += moves;
+  }
+  return moved;
+}
+
+async function repair(pool, lost) {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await transaction(pool, (db) => planAndSave(db, lost));
+    } catch (error) {
+      // Someone who was asked just promised a unit we wanted. Nothing was saved, so look again.
+      if (error.code !== '23P01') throw error;
+      if (tries === 3) return 0;
+    }
+  }
+}
+
+async function planAndSave(db, { id, type_id: typeId, block_id: blockId }) {
+  await takeTurn(db, blockId, typeId);
+  const units = await usableUnits(db, blockId, typeId);
+  // Lock the bookings first and read them afterwards, so we never plan with something that just changed.
+  await db.query(
+    `SELECT 1 FROM bookings WHERE status = 'held' AND (id = $1 OR item_id = ANY($2)) ORDER BY id FOR UPDATE`, [id, units.map((u) => u.id)]);
+  const { rows: bookings } = await db.query(
+    `SELECT b.id, b.item_id AS unit, b.borrower_id AS borrower, lower(b.during) AS "from", upper(b.during) AS "to",
+            b.status = 'held' AND b.any_unit AND b.moves = 0 AND lower(b.during) > now() + make_interval(mins => $3) AS "canMove"
+     FROM bookings b
+     WHERE (b.id = $1 AND b.status = 'held' AND ${UNIT_LOST}) OR (b.item_id = ANY($2) AND b.status IN ('held', 'out', 'late'))`,
+    [id, units.map((u) => u.id), NOTICE_MINUTES]);
+  // It was cancelled, repaired by another server, or the item came back while we waited for our turn.
+  if (!bookings.some((b) => b.id === id && !units.some((u) => u.id === b.unit))) return 0;
+
+  const plan = findPlan({ target: id, units, bookings });
+  if (!plan) return 0;
+  await db.query('SET CONSTRAINTS no_double_booking DEFERRED');
+  for (const move of plan) {
+    await db.query('UPDATE bookings SET item_id = $2, moves = moves + 1 WHERE id = $1', [move.id, move.to]);
+    await logEvent(db, { booking: move.id, what: 'moved', fromItem: move.from,
+      note: move.id === id ? 'The first item was not back' : 'Moved to make room for someone else' });
+  }
+  await db.query('SET CONSTRAINTS no_double_booking IMMEDIATE'); // PostgreSQL checks the whole result here
+  return plan.length;
 }

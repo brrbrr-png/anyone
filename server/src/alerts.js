@@ -1,5 +1,6 @@
 // Turns events ("Ravi accepted") into phone alerts ("Ravi has an iron for you").
 import { transaction } from './db.js';
+import { UNIT_LOST } from './planner.js';
 import { fail } from './rules.js';
 
 // ---------- Which phones ----------
@@ -54,9 +55,10 @@ async function alertsForAsk(pool, event) {
 
 async function alertsForBooking(pool, event) {
   const { rows: [b] } = await pool.query(
-    `SELECT b.*, lower(b.during) AS starts, upper(b.during) AS ends, i.owner_id, t.name AS type, o.name AS owner, p.name AS borrower
+    `SELECT b.*, lower(b.during) AS starts, upper(b.during) AS ends, i.owner_id, t.name AS type, o.name AS owner, o.room, p.name AS borrower,
+            (SELECT owner_id FROM items WHERE id = $2) AS old_owner_id, ${UNIT_LOST} AS unit_lost
      FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
-     JOIN users o ON o.id = i.owner_id JOIN users p ON p.id = b.borrower_id WHERE b.id = $1`, [event.booking_id]);
+     JOIN users o ON o.id = i.owner_id JOIN users p ON p.id = b.borrower_id WHERE b.id = $1`, [event.booking_id, event.from_item_id]);
   const to = (userId, title, body) => ({ userId, title, body, tag: `booking-${b.id}` });
   const both = (title, body) => [b.borrower_id, b.owner_id].filter((id) => id !== event.actor_id).map((id) => to(id, title, body));
 
@@ -67,7 +69,13 @@ async function alertsForBooking(pool, event) {
     case 'released': return both('Pickup released', `${event.note}. "${b.type}" is no longer reserved.`);
     case 'due_soon': return [to(b.borrower_id, `Please return "${b.type}" soon`, `It is due back at ${time(b.ends)}.`)];
     case 'late': return both(`"${b.type}" is late`, 'Please return it, or confirm that it came back.');
-    case 'at_risk': return [to(b.borrower_id, 'Your booking may be delayed', `"${b.type}" has not come back yet. If it stays out, we will look for another one.`)];
+    case 'at_risk': return !b.unit_lost ? [] : [ // the planner may already have found another one
+      to(b.borrower_id, 'Your booking may be delayed', `"${b.type}" has not come back yet. If it stays out, we will look for another one.`)];
+    case 'moved': return b.status !== 'held' ? [] : [
+      to(b.borrower_id, 'Your pickup place changed', `Your "${b.type}" now comes from ${b.owner}, room ${b.room}. The time is the same.`),
+      ...(b.old_owner_id === b.owner_id ? [] : [
+        to(b.owner_id, `${b.borrower} will collect your "${b.type}"`, `From ${time(b.starts)} to ${time(b.ends)}. Another one was not back in time.`),
+        to(b.old_owner_id, 'A booking moved', `${b.borrower} will use another "${b.type}", so yours is not needed at ${time(b.starts)}.`)])];
     case 'disputed': return both('A problem was reported', `Your block admin will look at "${b.type}".`);
     case 'lost': return both('Problem settled', `"${b.type}" was marked as lost.`);
     default: return [];

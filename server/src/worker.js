@@ -3,15 +3,16 @@
 import { nextRound } from './asks.js';
 import { markLate, releaseMissed, remind, rescue } from './bookings.js';
 import { transaction } from './db.js';
+import { repairDue, UNIT_LOST } from './planner.js';
 import { REMIND_MINUTES } from './rules.js';
 
-// The order matters: a late item is found first, so the next person is rescued instead of just losing the booking.
+// The order matters: a late item is found first, then the planner looks for another unit, and only if there is
+// none by the start time is the next person rescued with a new search.
 const JOBS = [
   { name: 'late', run: markLate,
     due: `SELECT id FROM bookings WHERE status = 'out' AND upper(during) < now()` },
   { name: 'rescued', run: rescue,
-    due: `SELECT id FROM bookings b WHERE status = 'held' AND lower(during) <= now() AND EXISTS (
-            SELECT 1 FROM bookings o WHERE o.item_id = b.item_id AND o.id <> b.id AND o.status IN ('late', 'disputed'))` },
+    due: `SELECT id FROM bookings b WHERE status = 'held' AND lower(during) <= now() AND ${UNIT_LOST}` },
   { name: 'missed', run: releaseMissed,
     due: `SELECT id FROM bookings WHERE status = 'held' AND collect_by < now()` },
   { name: 'reminders', run: remind,
@@ -25,6 +26,7 @@ const JOBS = [
 export async function tick(pool, onError = console.error) {
   const done = {};
   for (const job of JOBS) {
+    if (job.name === 'rescued') done.moved = await repairDue(pool, onError);
     done[job.name] = 0;
     const broken = []; // rows that went wrong. We leave them for the next pass, so they can't hold up the rest.
     for (;;) {

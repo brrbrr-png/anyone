@@ -3,7 +3,7 @@ import { codeFor } from './bookings.js';
 
 const BOOKINGS = `
   SELECT b.id, b.status, b.collect_by AS "collectBy", lower(b.during) AS starts, upper(b.during) AS ends, b.ask_id AS "askId",
-         lower(b.during) <= now() AS started, t.name AS item, i.club, i.owner_id, b.borrower_id,
+         lower(b.during) <= now() AS started, b.moves > 0 AS moved, t.name AS item, i.club, i.owner_id, b.borrower_id,
          other.id AS "personId", other.name AS person, other.room
   FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id`;
 const CURRENT = `b.status IN ('held', 'out', 'late', 'disputed') ORDER BY lower(b.during)`;

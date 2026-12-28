@@ -96,8 +96,14 @@ CREATE TABLE bookings (
                  ('held', 'out', 'late', 'returned', 'released', 'cancelled', 'disputed', 'lost')),
   wrong_codes  INT NOT NULL DEFAULT 0,
   reminded     BOOLEAN NOT NULL DEFAULT false,  -- told that the return time is close
+  any_unit     BOOLEAN NOT NULL DEFAULT false,  -- they booked a type, so the planner may switch the unit
+  moves        INT NOT NULL DEFAULT 0,          -- how often the planner switched it
+  repair_at    TIMESTAMPTZ NOT NULL DEFAULT now(),  -- if the unit is late, when to look for another one (again)
   -- No double bookings: one item can't have two active bookings whose times overlap.
-  EXCLUDE USING gist (item_id WITH =, during WITH &&) WHERE (status IN ('held', 'out', 'late'))
+  -- Checked after every statement. Only the planner delays it to the end of its moves, because halfway
+  -- through a chain two bookings can share a unit for a moment.
+  CONSTRAINT no_double_booking EXCLUDE USING gist (item_id WITH =, during WITH &&)
+    WHERE (status IN ('held', 'out', 'late')) DEFERRABLE INITIALLY IMMEDIATE
 );
 
 -- An item can be in only one person's hands, even if they keep it past their time.
@@ -123,5 +129,6 @@ CREATE TABLE events (
   actor_id    INT REFERENCES users,  -- NULL means the app did it
   what        TEXT NOT NULL,
   note        TEXT,
+  from_item_id  INT REFERENCES items,  -- for "moved": the unit it had before
   at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );

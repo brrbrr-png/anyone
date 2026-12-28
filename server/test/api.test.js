@@ -60,6 +60,17 @@ test('booking ahead over the web, with a clash', async () => {
   assert.deepEqual(Object.keys(taken[0]), ['from', 'to'], 'it never says who booked it');
 });
 
+test('booking a type over the web', async () => {
+  const { borrower } = await newDemo();
+  const { typeId } = (await call(borrower, 'GET', '/bookable')).list.find((i) => i.club === 'Film Club');
+  const time = { from: new Date(Date.now() + 3_600_000).toISOString(), to: new Date(Date.now() + 7_200_000).toISOString() };
+  const { bookingId } = await call(borrower, 'POST', '/bookings', { typeId, ...time });
+  assert.ok(bookingId);
+  const mine = (await call(borrower, 'GET', '/home')).borrowing.find((k) => k.id === bookingId);
+  assert.equal(mine.moved, false);
+  assert.equal((await call(borrower, 'POST', '/bookings', { typeId: 'x', ...time })).error, 'BAD_INPUT');
+});
+
 test('you must be signed in, and one demo block cannot touch another', async () => {
   for (const [method, path] of [['GET', '/home'], ['POST', '/asks'], ['GET', '/admin'], ['POST', '/push']]) {
     assert.equal((await call(null, method, path)).status, 401);

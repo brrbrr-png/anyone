@@ -2,13 +2,17 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { openAsk, reopenAsk } from './asks.js';
 import { logEvent, transaction } from './db.js';
+import { takeTurn, usableUnits } from './planner.js';
 import { checkCanBorrow, COLLECT_SECONDS, fail, MAX_UPCOMING, MAX_WRONG_CODES } from './rules.js';
 
+// Lock first, read second. If we did both at once and the planner switched the unit while we waited,
+// PostgreSQL would still look for the old item and find nothing.
 export async function lockBooking(db, bookingId) {
+  await db.query('SELECT 1 FROM bookings WHERE id = $1 FOR UPDATE', [bookingId]);
   const { rows: [booking] } = await db.query(
     `SELECT b.*, lower(b.during) AS starts, upper(b.during) AS ends, now() AS now, i.owner_id, i.type_id, t.consumable
      FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
-     WHERE b.id = $1 FOR UPDATE OF b`, [bookingId]);
+     WHERE b.id = $1`, [bookingId]);
   return booking ?? fail('NOT_FOUND', 'This booking does not exist.');
 }
 
@@ -19,19 +23,29 @@ export async function setStatus(db, booking, status, { actor = null, note = null
 
 // ---------- Booking ahead ----------
 
-export async function bookAhead(pool, userId, { itemId, from, to }) {
+// Choose one exact item (itemId), or a type (typeId) to get any free unit. With a type, the planner can
+// switch the unit later if it is late.
+export async function bookAhead(pool, userId, { itemId, typeId, from, to }) {
   const start = new Date(from), end = new Date(to);
   const minutes = (end - start) / 60_000;
   if (!(minutes >= 5 && minutes <= 720)) fail('BAD_TIME', 'Choose between 5 minutes and 12 hours.');
   if (start < Date.now() - 60_000 || start > Date.now() + 14 * 86_400_000) fail('BAD_TIME', 'Choose a time in the next 14 days.');
 
+  let units = [itemId];
   try {
-    return await transaction(pool, async (db) => {
+    const booked = await transaction(pool, async (db) => {
       const user = await checkCanBorrow(db, userId);
       const { rows: [{ upcoming }] } = await db.query(
         `SELECT count(*)::int AS upcoming FROM bookings WHERE borrower_id = $1 AND status = 'held'`, [userId]);
       if (upcoming >= MAX_UPCOMING) fail('TOO_MANY', `You can have ${MAX_UPCOMING} bookings waiting at a time.`);
 
+      if (typeId) {
+        await takeTurn(db, user.block_id, typeId);
+        units = (await usableUnits(db, user.block_id, typeId)).filter((u) => u.owner !== userId).map((u) => u.id);
+        if (!units.length) fail('NOT_BOOKABLE', 'Nobody has one of these to book right now.');
+        itemId = await freeUnit(db, units, start, end);
+        if (!itemId) return null; // answered below, after this connection is given back
+      }
       const { rows: [item] } = await db.query(
         `SELECT i.*, bl.speedup, EXISTS (
            SELECT 1 FROM bookings b WHERE b.item_id = i.id AND (b.status IN ('late', 'disputed')
@@ -43,18 +57,34 @@ export async function bookAhead(pool, userId, { itemId, from, to }) {
       if (item.owner_id === userId) fail('YOUR_OWN', 'This one is already yours.');
       if (item.not_back) fail('NOT_BACK', 'This item has not come back yet, so it cannot be booked.');
 
+      if (!typeId) await takeTurn(db, user.block_id, item.type_id);
       const { rows: [booking] } = await db.query(
-        `INSERT INTO bookings (item_id, borrower_id, during, collect_by)
-         VALUES ($1, $2, tstzrange($3, $4), $3::timestamptz + make_interval(secs => $5)) RETURNING id`,
-        [itemId, userId, start, end, COLLECT_SECONDS / item.speedup]);
+        `INSERT INTO bookings (item_id, borrower_id, during, collect_by, any_unit)
+         VALUES ($1, $2, tstzrange($3, $4), $3::timestamptz + make_interval(secs => $5), $6) RETURNING id`,
+        [itemId, userId, start, end, COLLECT_SECONDS / item.speedup, Boolean(typeId)]);
       await logEvent(db, { booking: booking.id, actor: userId, what: 'booked' });
       return { bookingId: booking.id };
     });
+    return booked ?? await alreadyBooked(pool, units, start, minutes);
   } catch (error) {
     // The database refused an overlapping booking, so offer the next free time instead.
-    if (error.code === '23P01') fail('ALREADY_BOOKED', 'Someone has it at that time.', { nextFree: await nextFree(pool, itemId, start, minutes) });
+    if (error.code === '23P01') await alreadyBooked(pool, units, start, minutes);
     throw error;
   }
+}
+
+// Club items first, then whoever has the fewest bookings waiting, so the same owner isn't always chosen.
+async function freeUnit(db, units, start, end) {
+  const { rows: [unit] } = await db.query(
+    `SELECT i.id FROM items i WHERE i.id = ANY($1) AND NOT EXISTS (
+       SELECT 1 FROM bookings WHERE item_id = i.id AND status IN ('held', 'out', 'late') AND during && tstzrange($2, $3))
+     ORDER BY i.club IS NULL, (SELECT count(*) FROM bookings WHERE item_id = i.id AND status = 'held'), i.id LIMIT 1`, [units, start, end]);
+  return unit?.id;
+}
+
+async function alreadyBooked(pool, units, start, minutes) {
+  const times = await Promise.all(units.map((id) => nextFree(pool, id, start, minutes)));
+  fail('ALREADY_BOOKED', 'Someone has it at that time.', { nextFree: new Date(Math.min(...times)) });
 }
 
 // The first gap of this length, starting from the time they wanted.

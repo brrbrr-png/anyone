@@ -39,6 +39,7 @@ A website talks to one Express server, which keeps everything in PostgreSQL. The
 | `src/who-to-ask.js` | Picks which people to ask, and how many |
 | `src/asks.js` | Asking, accepting, declining and trying the next group |
 | `src/bookings.js` | Booking ahead, pickup codes, returns, late items and problems |
+| `src/planner.js` | When an item is late, moves the next bookings to other units |
 | `src/worker.js` | Acts when time runs out |
 | `src/admin.js` | Reports, and what a block's admin can do |
 | `src/auth.js` | Sign-in with a code sent to a college email |
@@ -46,10 +47,15 @@ A website talks to one Express server, which keeps everything in PostgreSQL. The
 | `src/api.js` | The web API |
 | `src/demo.js` | A private practice block for every visitor |
 
+### When an item is late
+
+Someone who books a type ("any multimeter") gets one unit, but the app can switch it. If that unit is late, the planner looks for another one. If every unit is taken, it looks for a chain: Ravi moves from B to C, so that Asha can move from A to B. It makes at most three moves, never moves someone twice to make room, and never within 30 minutes of their start. All moves are saved in one transaction, and PostgreSQL checks for double bookings before it accepts them. If there is no plan, the app starts a new search at the start time.
+
 ## Limits
 
 - It needs enough people in one block to be useful.
 - It can't force anyone to return an item.
+- A late item can be replaced only if the block has another bookable one of the same type.
 - On an iPhone, alerts work only after the site is added to the home screen.
 
 ## Built with

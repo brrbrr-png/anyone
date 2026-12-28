@@ -29,7 +29,7 @@ export function removeItem(pool, userId, itemId) {
 
 // What can be booked ahead in my block, and when it is already taken. It never says who booked it.
 export const bookableItems = async (pool, user) => (await pool.query(
-  `SELECT i.id, t.name, i.club, o.name AS owner,
+  `SELECT i.id, i.type_id AS "typeId", t.name, i.club, o.name AS owner,
           EXISTS (SELECT 1 FROM bookings WHERE item_id = i.id AND status IN ('late', 'disputed')) AS "notBack",
           COALESCE((SELECT json_agg(json_build_object('from', lower(during), 'to', upper(during)) ORDER BY lower(during))
                     FROM bookings WHERE item_id = i.id AND status IN ('held', 'out')), '[]') AS taken
