@@ -10,6 +10,13 @@ const TYPES = [
   ['Umbrella', 0.30], ['Extension board', 0.20], ['Iron', 0.12], ['Sanitary pad', 0.25, true, true],
 ];
 
+// Not every calculator will do, so some items have different models. The others have none.
+const MODELS = {
+  'Scientific calculator': ['Casio fx-991EX', 'Casio fx-82MS', 'Casio fx-991ES Plus'],
+  'Laptop charger': ['USB-C, 65 W', 'Dell round pin, 65 W', 'HP blue pin, 65 W'],
+  'HDMI cable': ['2 m'],
+};
+
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 export async function addItemTypes(db) {
@@ -45,9 +52,10 @@ export function createSampleBlock(pool, { name = 'Sample Block', students = 120,
     items.push({ type: typeId('Projector'), owner: users[1].id, club: 'Film Club', bookable: true });
     items.push({ type: typeId('Multimeter'), owner: users[2].id, club: 'Robotics Club', bookable: true });
     await db.query(
-      `INSERT INTO items (type_id, owner_id, club, bookable)
-       SELECT * FROM unnest($1::int[], $2::int[], $3::text[], $4::boolean[])`,
-      [items.map((i) => i.type), items.map((i) => i.owner), items.map((i) => i.club), items.map((i) => i.bookable)]);
+      `INSERT INTO items (type_id, owner_id, club, bookable, model)
+       SELECT * FROM unnest($1::int[], $2::int[], $3::text[], $4::boolean[], $5::text[])`,
+      [items.map((i) => i.type), items.map((i) => i.owner), items.map((i) => i.club), items.map((i) => i.bookable),
+        items.map((i) => pick(MODELS[types.find((t) => t.id === i.type).name] ?? ['']))]);
 
     await addPastAnswers(db, users, typeId('Scientific calculator'));
     return { block, users, types };

@@ -6,10 +6,11 @@ import { adminOverview, adminRelease, blockPerson, dismissReport, reportPerson }
 import { removeSubscription, saveSubscription, sendAlert } from './alerts.js';
 import { acceptAsk, cancelAsk, createAsk, declineAsk } from './asks.js';
 import { sendCode, signIn, signOut, userFromToken } from './auth.js';
-import { bookAhead, cancelBooking, gotItBack, handOver, helperFellThrough, reportProblem, settleBooking } from './bookings.js';
-import { createDemo } from './demo.js';
+import { bookAhead, cancelBooking, confirmBooking, gotItBack, handOver, helperFellThrough, reportProblem, settleBooking } from './bookings.js';
+import { createDemo, makeDemoLate, prepareLateDemo } from './demo.js';
 import { home } from './home.js';
-import { addItem, bookableItems, itemTypes, myItems, removeItem } from './items.js';
+import { addItem, bookableItems, changeItem, itemTypes, myItems, removeItem } from './items.js';
+import { answerPlan } from './plans.js';
 import { fail, RuleError } from './rules.js';
 
 // ---------- Checking what was sent ----------
@@ -28,7 +29,14 @@ const optional = (value, name, max) => (value == null || value === '' ? undefine
 
 const yesNo = (value, name) => (typeof value === 'boolean' ? value : fail('BAD_INPUT', `"${name}" must be true or false.`));
 
-const STATUS = { NOT_SIGNED_IN: 401, NOT_YOURS: 403, NOT_ASKED: 403, ADMIN_ONLY: 403, BLOCKED: 403, NOT_FOUND: 404, SLOW_DOWN: 429, TOO_SOON: 429 };
+// The day someone is back, at most a year from now. null means that they are here.
+function awayDate(value) {
+  if (value === null) return null;
+  const date = new Date(typeof value === 'string' ? value : NaN);
+  return date > Date.now() && date < Date.now() + 366 * 86_400_000 ? date : fail('BAD_INPUT', 'Choose a day in the next year.');
+}
+
+const STATUS = { NOT_SIGNED_IN: 401, NOT_YOURS: 403, NOT_ASKED: 403, ADMIN_ONLY: 403, DEMO_ONLY: 403, BLOCKED: 403, NOT_FOUND: 404, SLOW_DOWN: 429, TOO_SOON: 429 };
 const statusOf = (code) => STATUS[code] ?? (code.startsWith('BAD_') ? 400 : 409);
 
 // Limits how often one address can do something in an hour. The limits are generous, because a whole hostel
@@ -81,16 +89,25 @@ export function createApi(pool, settings) {
   const act = (action) => async (req, res) => res.json((await action(req, req.user.id)) ?? { ok: true });
 
   api.post('/logout', act(async (req) => { await signOut(pool, req.token); }));
+  // The phone reads this with fetch, because EventSource can't send the sign-in token.
+  api.get('/live', (req, res) => settings.live.open(req.user.id, res));
   api.get('/home', act((req) => home(pool, secret, req.user)));
   api.patch('/me', act(async (req, userId) => {
-    const { quiet = req.user.quiet, discreetHelper = req.user.discreet_helper } = req.body;
-    await pool.query('UPDATE users SET quiet = $2, discreet_helper = $3 WHERE id = $1',
-      [userId, yesNo(quiet, 'quiet'), yesNo(discreetHelper, 'discreetHelper')]);
+    const { quiet = req.user.quiet, discreetHelper = req.user.discreet_helper, awayUntil } = req.body;
+    await pool.query('UPDATE users SET quiet = $2, discreet_helper = $3, away_until = $4 WHERE id = $1',
+      [userId, yesNo(quiet, 'quiet'), yesNo(discreetHelper, 'discreetHelper'), awayUntil === undefined ? req.user.away_until : awayDate(awayUntil)]);
   }));
 
   api.get('/item-types', act(() => itemTypes(pool)));
   api.get('/items', act((req, userId) => myItems(pool, userId)));
-  api.post('/items', act((req, userId) => addItem(pool, userId, { typeId: whole(req.body.typeId, 'item'), bookable: yesNo(req.body.bookable ?? false, 'bookable') })));
+  api.post('/items', act((req, userId) => addItem(pool, userId, { typeId: whole(req.body.typeId, 'item'),
+    model: optional(req.body.model, 'model', 60), bookable: yesNo(req.body.bookable ?? false, 'bookable') })));
+  api.patch('/items/:id', act((req, userId) => {
+    const { bookable, model } = req.body;
+    if (bookable === undefined && model === undefined) fail('BAD_INPUT', 'Nothing to change.');
+    return changeItem(pool, userId, { itemId: id(req), bookable: bookable === undefined ? undefined : yesNo(bookable, 'bookable'),
+      model: model === undefined ? undefined : optional(model, 'model', 60) ?? '' });
+  }));
   api.delete('/items/:id', act((req, userId) => removeItem(pool, userId, id(req))));
   api.get('/bookable', act((req) => bookableItems(pool, req.user)));
 
@@ -108,7 +125,13 @@ export function createApi(pool, settings) {
   api.post('/asks/:id/decline', act((req, userId) => declineAsk(pool, { askId: id(req), userId })));
   api.post('/asks/:id/cancel', act(async (req, userId) => { await cancelAsk(pool, { askId: id(req), userId }); }));
 
-  api.post('/bookings', act((req, userId) => bookAhead(pool, userId, { itemId: whole(req.body.itemId, 'item'), from: text(req.body.from, 'from', 40), to: text(req.body.to, 'to', 40) })));
+  api.post('/bookings', act((req, userId) => bookAhead(pool, userId, {
+    ...(req.body.typeId == null ? { itemId: whole(req.body.itemId, 'item') }
+      : { typeId: whole(req.body.typeId, 'item'), model: optional(req.body.model, 'model', 60) }),
+    from: text(req.body.from, 'from', 40), to: text(req.body.to, 'to', 40) })));
+  api.post('/bookings/:id/confirm', act((req, userId) => confirmBooking(pool, { bookingId: id(req), userId })));
+  api.post('/plans/:id/answer', act((req, userId) => answerPlan(pool, {
+    planId: id(req), bookingId: whole(req.body.bookingId, 'booking'), userId, yes: yesNo(req.body.yes, 'yes') })));
   api.post('/bookings/:id/cancel', act((req, userId) => cancelBooking(pool, { bookingId: id(req), userId })));
   api.post('/bookings/:id/fell-through', act((req, userId) => helperFellThrough(pool, { bookingId: id(req), userId })));
   api.post('/bookings/:id/hand-over', act((req, userId) => handOver(pool, secret, { bookingId: id(req), userId, code: text(req.body.code, 'code', 4) })));
@@ -122,6 +145,9 @@ export function createApi(pool, settings) {
     if (!sendPush) fail('NO_ALERTS', 'Alerts are not switched on for this server.');
     return { phones: await sendAlert(pool, sendPush, { userId, tag: `test-${Date.now()}`, title: 'Alerts are working', body: 'We will tell you when a neighbour needs something.' }) };
   }));
+
+  api.post('/demo/bookings', act((req) => prepareLateDemo(pool, req.user)));
+  api.post('/demo/late', act((req) => makeDemoLate(pool, req.user)));
 
   api.post('/reports', act((req, userId) => reportPerson(pool, { reporterId: userId, reportedId: whole(req.body.personId, 'person'), reason: text(req.body.reason, 'reason', 500) })));
   api.get('/admin', act((req, adminId) => adminOverview(pool, adminId)));

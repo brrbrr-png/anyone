@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { acceptAsk, createAsk } from '../src/asks.js';
 import { sendCode, signIn, signOut, userFromToken } from '../src/auth.js';
-import { createDemo } from '../src/demo.js';
-import { code, makeBlock, row, startDatabase } from './helpers.js';
+import { cancelBooking } from '../src/bookings.js';
+import { createDemo, makeDemoLate, prepareLateDemo } from '../src/demo.js';
+import { tick } from '../src/worker.js';
+import { code, everyoneAgrees, makeBlock, row, startDatabase } from './helpers.js';
 
 let pool, stop;
 before(async () => { ({ pool, stop } = await startDatabase()); });
@@ -79,4 +81,38 @@ test('each demo visitor gets their own block, and an ask reaches exactly the pho
   const results = await Promise.all(helpers.map((h) => acceptAsk(pool, { askId: ask.id, userId: h.id })));
   assert.equal(results.filter((r) => r.accepted).length, 1);
   assert.equal((await row(pool, 'blocks', demo.blockId)).demo, true);
+});
+
+test('the demo keeps working: ten requests in a row reach all three helpers', async () => {
+  const demo = await createDemo(pool);
+  const [borrower, ...helpers] = await Promise.all(demo.phones.map((p) => userFromToken(pool, p.token)));
+  for (let i = 0; i < 10; i++) {
+    const ask = await createAsk(pool, borrower.id, { typeId: demo.typeId, minutes: 60 });
+    assert.equal(ask.asked.length, 3, `request ${i + 1}`);
+    const { bookingId } = await acceptAsk(pool, { askId: ask.id, userId: helpers[i % 3].id });
+    await cancelBooking(pool, { bookingId, userId: borrower.id });
+  }
+});
+
+test('the late-item demo: Ravi moves to make room for Asha, on the phones on screen', async () => {
+  const demo = await createDemo(pool);
+  const users = await Promise.all(demo.phones.map((p) => userFromToken(pool, p.token)));
+  const [asha, first, second, ravi] = users.map((u) => u.id);
+  const ownerOf = async (id) => (await pool.query('SELECT i.owner_id FROM bookings b JOIN items i ON i.id = b.item_id WHERE b.id = $1', [id])).rows[0].owner_id;
+  await assert.rejects(makeDemoLate(pool, users[0]), { code: 'NOT_READY' });
+  const { yours, other } = await prepareLateDemo(pool, users[0]);
+  assert.deepEqual([await ownerOf(yours), await ownerOf(other)], [first, second]);
+  await assert.rejects(prepareLateDemo(pool, users[0]), { code: 'ALREADY_READY' });
+  await tick(pool);
+  assert.deepEqual([await ownerOf(yours), await ownerOf(other)], [first, second], 'nothing moves before it is late');
+  await makeDemoLate(pool, users[1]);
+  await tick(pool);
+  assert.deepEqual([await ownerOf(yours), await ownerOf(other)], [first, second], 'nothing moves before everyone agrees');
+  await everyoneAgrees(pool);
+  assert.deepEqual([await ownerOf(yours), await ownerOf(other)], [second, first]);
+  assert.equal((await row(pool, 'bookings', other)).borrower_id, ravi);
+  assert.equal((await row(pool, 'bookings', yours)).borrower_id, asha);
+
+  const { asha: real } = await makeBlock(pool);
+  for (const action of [prepareLateDemo, makeDemoLate]) await assert.rejects(action(pool, real), { code: 'DEMO_ONLY' });
 });

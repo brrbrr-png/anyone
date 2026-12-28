@@ -5,6 +5,10 @@ export const MAX_ROUNDS = 4;
 export const DAILY_ASKS = 3;        // nobody is asked more often than this in one day
 export const MAX_WRONG_CODES = 5;
 export const MAX_UPCOMING = 3;      // bookings one person can have waiting
+export const START_REMIND_MINUTES = 30; // how long before a booking starts we remind both people
+export const ANSWER_MINUTES = 10;   // the least time someone gets to answer a request or a plan
+export const ANSWER_HOURS = 12;     // the most time an owner gets to answer a request
+export const CHECK_HOURS = 2;       // how long before the start we ask an owner "is this still OK?"
 export const REMIND_MINUTES = 15;   // how long before the return time we send a reminder
 
 // A rule was broken. The message is safe to show to the user.
