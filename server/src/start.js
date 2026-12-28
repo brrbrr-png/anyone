@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import nodemailer from 'nodemailer';
 import * as webpush from 'web-push';
-import { sendDueAlerts } from './alerts.js';
+import { alertSender } from './alerts.js';
 import { createApi } from './api.js';
 import { repeat, tick } from './worker.js';
 
@@ -39,12 +39,14 @@ export async function start(pool, env) {
   const server = app.listen(env.PORT ?? 3000);
   await once(server, 'listening');
   const stopWorker = repeat(() => tick(pool));
-  const stopAlerts = repeat(() => sendDueAlerts(pool, sendPush ?? (async () => {})));
+  const sender = alertSender(pool, sendPush ?? (async () => {}));
+  const stopAlerts = repeat(() => sender.pass());
 
   return { port: server.address().port, async stop() {
     server.close();
     server.closeAllConnections();
     await Promise.all([stopWorker(), stopAlerts()]);
+    await sender.finish();
     await pool.end();
   } };
 }

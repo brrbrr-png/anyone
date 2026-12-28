@@ -31,7 +31,9 @@ Run the tests with `npm test`.
 
 ## How it works
 
-A website talks to one Express server, which keeps everything in PostgreSQL. The server also runs two small jobs every second: a worker that acts when time runs out, and a sender for phone alerts. Every deadline is stored in the database, so a restart loses nothing.
+A website talks to one Express server, which keeps everything in PostgreSQL. The server also runs two small jobs every second: a worker that acts when time runs out, and a sender for phone alerts. Every deadline and every unsent alert is stored in the database, so a restart loses neither.
+
+You can run several servers on one database. They share the work by locking rows, so each job is done once. If one server is killed, another one takes over its timers at once and its unsent alerts after 30 seconds. An alert that fails is tried again after 5, 20 and 60 seconds. In rare cases an alert arrives twice, and then the second one replaces the first on the phone.
 
 | File in `server/` | What it does |
 |---|---|
