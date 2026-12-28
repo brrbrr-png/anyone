@@ -22,16 +22,26 @@ const JOBS = [
 
 // Handles everything that is due, one row at a time. SKIP LOCKED leaves rows that someone is
 // using right now, so several servers could do this together without repeating work.
-export async function tick(pool) {
+export async function tick(pool, onError = console.error) {
   const done = {};
   for (const job of JOBS) {
     done[job.name] = 0;
-    const doOne = () => transaction(pool, async (db) => {
-      const { rows: [row] } = await db.query(`${job.due} LIMIT 1 FOR UPDATE SKIP LOCKED`);
-      if (row) await job.run(db, row.id);
-      return Boolean(row);
-    });
-    while (await doOne()) done[job.name]++;
+    const broken = []; // rows that went wrong. We leave them for the next pass, so they can't hold up the rest.
+    for (;;) {
+      let id;
+      try {
+        await transaction(pool, async (db) => {
+          ({ rows: [{ id } = {}] } = await db.query(`${job.due} AND id <> ALL($1::int[]) LIMIT 1 FOR UPDATE SKIP LOCKED`, [broken]));
+          if (id) await job.run(db, id);
+        });
+        if (!id) break;
+        done[job.name]++;
+      } catch (error) {
+        onError(error);
+        if (!id) break; // the search itself failed, for example because the database is away
+        broken.push(id);
+      }
+    }
   }
   return done;
 }

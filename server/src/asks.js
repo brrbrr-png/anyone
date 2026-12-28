@@ -13,7 +13,7 @@ const FREE_NOW = `i.active AND NOT EXISTS (
 
 export async function lockAsk(db, askId) {
   const { rows: [ask] } = await db.query(
-    `SELECT a.*, u.block_id, bl.speedup, t.name AS type, t.discreet
+    `SELECT a.*, u.block_id, bl.speedup, bl.demo, t.name AS type, t.discreet
      FROM asks a JOIN users u ON u.id = a.asker_id JOIN blocks bl ON bl.id = u.block_id JOIN item_types t ON t.id = a.type_id
      WHERE a.id = $1 FOR UPDATE OF a`, [askId]);
   return ask ?? fail('NOT_FOUND', 'This request does not exist.');
@@ -57,15 +57,16 @@ async function startRound(db, ask) {
               count(*) FILTER (WHERE sent_at >= date_trunc('day', now(), 'Asia/Kolkata')) AS today
        FROM pings WHERE user_id = u.id) past
      WHERE u.block_id = $3 AND u.id <> $4 AND NOT u.quiet AND NOT u.blocked AND (u.discreet_helper OR NOT $5)
-       AND past.today < $6 AND NOT EXISTS (SELECT 1 FROM pings WHERE ask_id = $7 AND user_id = u.id)`,
-    [ask.type_id, ask.minutes, ask.block_id, ask.asker_id, ask.discreet, DAILY_ASKS, ask.id]);
+       AND (past.today < $6 OR $8) -- a judge may try the demo many times
+       AND NOT EXISTS (SELECT 1 FROM pings WHERE ask_id = $7 AND user_id = u.id)`,
+    [ask.type_id, ask.minutes, ask.block_id, ask.asker_id, ask.discreet, DAILY_ASKS, ask.id, ask.demo]);
   if (!people.length) return expire(db, ask, ask.round ? 'Nobody else to ask' : 'Nobody here has one free');
 
   const { rows: [block] } = await db.query(
     `SELECT count(*) FILTER (WHERE p.status IN ('yes', 'too_late'))::int AS yes,
             count(*) FILTER (WHERE p.status IN ('yes', 'too_late', 'no', 'ignored'))::int AS asked
      FROM pings p JOIN users u ON u.id = p.user_id WHERE u.block_id = $1`, [ask.block_id]);
-  const { chosen, chance } = chooseHelpers(people, blockAverage(block.yes, block.asked));
+  const { chosen, chance } = chooseHelpers(people, blockAverage(block.yes, block.asked), ask.demo);
   for (const person of chosen)
     await db.query('INSERT INTO pings (ask_id, user_id, reason) VALUES ($1, $2, $3)',
       [ask.id, person.id, whyMe({ type: ask.type, ...person })]);

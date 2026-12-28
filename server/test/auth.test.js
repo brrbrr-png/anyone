@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { acceptAsk, createAsk } from '../src/asks.js';
 import { sendCode, signIn, signOut, userFromToken } from '../src/auth.js';
+import { cancelBooking } from '../src/bookings.js';
 import { createDemo } from '../src/demo.js';
 import { code, makeBlock, row, startDatabase } from './helpers.js';
 
@@ -79,4 +80,15 @@ test('each demo visitor gets their own block, and an ask reaches exactly the pho
   const results = await Promise.all(helpers.map((h) => acceptAsk(pool, { askId: ask.id, userId: h.id })));
   assert.equal(results.filter((r) => r.accepted).length, 1);
   assert.equal((await row(pool, 'blocks', demo.blockId)).demo, true);
+});
+
+test('the demo keeps working: ten requests in a row reach all three helpers', async () => {
+  const demo = await createDemo(pool);
+  const [borrower, ...helpers] = await Promise.all(demo.phones.map((p) => userFromToken(pool, p.token)));
+  for (let i = 0; i < 10; i++) {
+    const ask = await createAsk(pool, borrower.id, { typeId: demo.typeId, minutes: 60 });
+    assert.equal(ask.asked.length, 3, `request ${i + 1}`);
+    const { bookingId } = await acceptAsk(pool, { askId: ask.id, userId: helpers[i % 3].id });
+    await cancelBooking(pool, { bookingId, userId: borrower.id });
+  }
 });
