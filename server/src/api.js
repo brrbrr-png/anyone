@@ -81,6 +81,8 @@ export function createApi(pool, settings) {
   const act = (action) => async (req, res) => res.json((await action(req, req.user.id)) ?? { ok: true });
 
   api.post('/logout', act(async (req) => { await signOut(pool, req.token); }));
+  // The phone reads this with fetch, because EventSource can't send the sign-in token.
+  api.get('/live', (req, res) => settings.live.open(req.user.id, res));
   api.get('/home', act((req) => home(pool, secret, req.user)));
   api.patch('/me', act(async (req, userId) => {
     const { quiet = req.user.quiet, discreetHelper = req.user.discreet_helper } = req.body;

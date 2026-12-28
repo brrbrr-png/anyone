@@ -35,6 +35,8 @@ A website talks to one Express server, which keeps everything in PostgreSQL. The
 
 You can run several servers on one database. They share the work by locking rows, so each job is done once. If one server is killed, another one takes over its timers at once and its unsent alerts after 30 seconds. An alert that fails is tried again after 5, 20 and 60 seconds. In rare cases an alert arrives twice, and then the second one replaces the first on the phone.
 
+Open phones get live updates: PostgreSQL tells every server who should look again (`LISTEN/NOTIFY`), and the server passes that signal to the phone. `LISTEN` needs a direct database connection, not a pooler in transaction mode.
+
 | File in `server/` | What it does |
 |---|---|
 | `db/schema.sql` | The main tables, and the rule that stops double bookings |
@@ -46,6 +48,7 @@ You can run several servers on one database. They share the work by locking rows
 | `src/admin.js` | Reports, and what a block's admin can do |
 | `src/auth.js` | Sign-in with a code sent to a college email |
 | `src/alerts.js` | Turns events into phone alerts |
+| `src/live.js` | Tells open phones that something changed |
 | `src/api.js` | The web API |
 | `src/demo.js` | A private practice block for every visitor |
 
