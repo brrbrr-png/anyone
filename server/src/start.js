@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import nodemailer from 'nodemailer';
 import * as webpush from 'web-push';
 import { alertSender } from './alerts.js';
+import { addAllItemTypes } from '../db/item-types.js';
 import { createApi } from './api.js';
+import { upgradeSchema } from './db.js';
 import { startLive } from './live.js';
 import { repeat, tick } from './worker.js';
 
@@ -32,6 +34,8 @@ export async function start(pool, env) {
   const sendPush = pushSender(env);
   if (!sendPush) console.warn('Phone alerts are off, because the VAPID keys are not set.');
 
+  await upgradeSchema(pool);
+  await addAllItemTypes(pool);
   const live = startLive(pool);
   await live.ready;
   const app = createApi(pool, {

@@ -19,7 +19,7 @@ CREATE TABLE users (
   role             TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'admin')),
   quiet            BOOLEAN NOT NULL DEFAULT false,  -- "don't ask me right now"
   discreet_helper  BOOLEAN NOT NULL DEFAULT false,  -- happy to help with private requests
-  away_until       TIMESTAMPTZ,  -- not in the hostel until then, so their items can't be used
+  away_until       TIMESTAMPTZ,  -- not on campus until then, so their items can't be used
   blocked          BOOLEAN NOT NULL DEFAULT false
 );
 
