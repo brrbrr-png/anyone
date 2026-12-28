@@ -84,7 +84,7 @@ test('the owner switches bookings off for one item over the web', async () => {
 test('request, yes, model and away dates over the web', async () => {
   const { borrower, helpers: [owner, other] } = await newDemo();
   const { list: types } = await call(borrower, 'GET', '/item-types');
-  const typeId = types.find((t) => t.name === 'Lab coat').id, model = 'Size XXXL';
+  const typeId = types.find((t) => t.name === 'Blazer').id, model = 'Size XXXL';
   const { id } = await call(owner, 'POST', '/items', { typeId, model, bookable: true });
   const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
   const { bookingId, confirmed } = await call(borrower, 'POST', '/bookings', { typeId, model, from: at(2), to: at(4) });
