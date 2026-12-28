@@ -54,7 +54,7 @@ test('a helper falls through: the borrower hears about it and willing people are
   const inbox = await sent();
   assert.ok(inbox[b.asha.id].some((m) => m.title === 'Looking for someone else'));
   assert.equal(inbox[ask.asked[1]].length, 1);
-  assert.match(inbox[ask.asked[1]][0].title, /Can you lend/);
+  assert.match(inbox[ask.asked[1]][0].title, /Someone needs/);
 });
 
 test('private items are not named on the lock screen', async () => {
