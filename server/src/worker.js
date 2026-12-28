@@ -1,11 +1,11 @@
 // Moves things along when nobody taps anything. Every deadline is stored in the database,
 // so nothing is lost if the server restarts.
 import { nextRound } from './asks.js';
-import { askStillOk, markLate, markUnsure, ownerAway, releaseMissed, remind, remindStart, requestUnanswered, rescue } from './bookings.js';
+import { askStillOk, closeClaim, markLate, markUnsure, ownerAway, releaseMissed, remind, remindStart, requestUnanswered, rescue } from './bookings.js';
 import { transaction } from './db.js';
 import { OWNER_OUT, UNIT_LOST } from './planner.js';
 import { closePlan, PLANS_TO_CLOSE, repairDue } from './plans.js';
-import { CHECK_HOURS, REMIND_MINUTES, START_REMIND_MINUTES } from './rules.js';
+import { CHECK_HOURS, CLAIM_HOURS, REMIND_MINUTES, START_REMIND_MINUTES } from './rules.js';
 
 const OWNER_AWAY = `EXISTS (SELECT 1 FROM items i JOIN users u ON u.id = i.owner_id WHERE i.id = b.item_id AND u.away_until > lower(b.during))`;
 // A yes that is older than this at the start needs a second look.
@@ -32,11 +32,13 @@ const JOBS = [
     due: `SELECT id FROM bookings b WHERE status = 'held' AND lower(during) <= now() AND ${UNIT_LOST}` },
   { name: 'missed', run: releaseMissed,
     due: `SELECT id FROM bookings WHERE status = 'held' AND collect_by < now()` },
+  { name: 'claims', run: closeClaim,
+    due: `SELECT id FROM bookings WHERE status IN ('out', 'late') AND claimed_back_at < now() - interval '${CLAIM_HOURS} hours'` },
   { name: 'starting', run: remindStart,
     due: `SELECT id FROM bookings b WHERE status = 'held' AND ask_id IS NULL AND confirmed_at IS NOT NULL AND NOT start_reminded AND lower(during) > now()
             AND lower(during) <= now() + interval '${START_REMIND_MINUTES} minutes' AND NOT ${UNIT_LOST}` },
   { name: 'reminders', run: remind,
-    due: `SELECT id FROM bookings WHERE status = 'out' AND NOT reminded AND upper(during) < now() + interval '${REMIND_MINUTES} minutes'` },
+    due: `SELECT id FROM bookings WHERE status = 'out' AND NOT reminded AND claimed_back_at IS NULL AND upper(during) < now() + interval '${REMIND_MINUTES} minutes'` },
   { name: 'rounds', run: nextRound,
     due: `SELECT id FROM asks WHERE status = 'open' AND next_round_at <= now()` },
 ];

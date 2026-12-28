@@ -26,7 +26,7 @@ export async function setStatus(db, booking, status, { actor = null, note = null
 
 // Choose one exact item (itemId), or a type (typeId) to get any free unit, if needed of one model only.
 // With a type, the planner can suggest another unit later. The booking is a request until the owner says yes.
-export async function bookAhead(pool, userId, { itemId, typeId, model = null, from, to }) {
+export async function bookAhead(pool, userId, { itemId, typeId, model = null, note = '', place = '', from, to }) {
   const start = new Date(from), end = new Date(to);
   const minutes = (end - start) / 60_000;
   if (!(minutes >= 5 && minutes <= 720)) fail('BAD_TIME', 'Choose between 5 minutes and 12 hours.');
@@ -64,13 +64,13 @@ export async function bookAhead(pool, userId, { itemId, typeId, model = null, fr
         if (!await freeUnit(db, units, start, end)) return null;
       }
       const { rows: [booking] } = await db.query(
-        `INSERT INTO bookings (item_id, borrower_id, during, collect_by, any_unit, model, start_reminded, confirmed_at, answer_by)
-         VALUES ($1, $2, tstzrange($3, $4), $3::timestamptz + make_interval(secs => $5), $6, $7, $3 <= now() + make_interval(mins => $8),
+        `INSERT INTO bookings (item_id, borrower_id, during, collect_by, any_unit, model, start_reminded, note, place, confirmed_at, answer_by)
+         VALUES ($1, $2, tstzrange($3, $4), $3::timestamptz + make_interval(secs => $5), $6, $7, $3 <= now() + make_interval(mins => $8), $12, $13,
            CASE WHEN $9 THEN now() END,
            CASE WHEN NOT $9 THEN least(now() + make_interval(hours => $10), -- the owner has until shortly before the start
              greatest(now() + make_interval(mins => $11), $3::timestamptz - make_interval(mins => $8))) END) RETURNING id`,
         [itemId, userId, start, end, COLLECT_SECONDS / item.speedup, Boolean(typeId), typeId ? model : null, START_REMIND_MINUTES,
-          item.club != null, ANSWER_HOURS, ANSWER_MINUTES]); // for a club item, switching on "bookable" was the yes
+          item.club != null, ANSWER_HOURS, ANSWER_MINUTES, note, place]); // for a club item, switching on "bookable" was the yes
       await logEvent(db, { booking: booking.id, actor: userId, what: 'booked' });
       return { bookingId: booking.id, confirmed: item.club != null };
     });
@@ -109,8 +109,8 @@ export async function nextFree(pool, itemId, from, minutes) {
   return new Date(start);
 }
 
-// The owner says yes, to a new request or to "is this still OK?".
-export function confirmBooking(pool, { bookingId, userId }) {
+// The owner says yes, to a new request or to "is this still OK?". They can suggest another meeting place.
+export function confirmBooking(pool, { bookingId, userId, place = null }) {
   return transaction(pool, async (db) => {
     const booking = await lockBooking(db, bookingId);
     if (booking.owner_id !== userId) fail('NOT_YOURS', 'Only the owner can answer this.');
@@ -119,8 +119,8 @@ export function confirmBooking(pool, { bookingId, userId }) {
     await db.query(
       `UPDATE bookings SET confirmed_at = now(), check_by = NULL, unsure = false,
          collect_by = greatest(collect_by, now() + make_interval(secs => $2 / (SELECT bl.speedup FROM users u JOIN blocks bl ON bl.id = u.block_id WHERE u.id = $3))),
-         start_reminded = start_reminded OR lower(during) <= now() + make_interval(mins => $4) WHERE id = $1`,
-      [bookingId, COLLECT_SECONDS, userId, START_REMIND_MINUTES]);
+         start_reminded = start_reminded OR lower(during) <= now() + make_interval(mins => $4),
+         place = COALESCE($5, place) WHERE id = $1`, [bookingId, COLLECT_SECONDS, userId, START_REMIND_MINUTES, place]);
     await logEvent(db, { booking: bookingId, actor: userId, what: 'confirmed' });
   });
 }
@@ -165,7 +165,8 @@ export async function release(db, booking, why) {
 async function findAnother(db, booking) {
   const minutes = Math.floor((booking.ends - booking.now) / 60_000);
   if (booking.starts <= booking.now && minutes >= 5)
-    await openAsk(db, booking.borrower_id, { typeId: booking.type_id, minutes, replaces: booking.id });
+    await openAsk(db, booking.borrower_id, { typeId: booking.type_id, minutes,
+      model: booking.model, note: booking.note, place: booking.place, replaces: booking.id });
 }
 
 // ---------- Pickup and return ----------
@@ -212,6 +213,19 @@ export async function handOver(pool, secret, { bookingId, userId, code }) {
   }
 }
 
+// The borrower says that they gave it back, for when the owner forgets to confirm. They can borrow again at once.
+// The item stays out until the owner agrees or a day has passed, because only the owner knows if they have it.
+export function saysReturned(pool, { bookingId, userId }) {
+  return transaction(pool, async (db) => {
+    const booking = await lockBooking(db, bookingId);
+    if (booking.borrower_id !== userId) fail('NOT_YOURS', 'This is not your booking.');
+    if (!['out', 'late'].includes(booking.status)) fail('NOT_OUT', 'This item is not out right now.');
+    if (booking.claimed_back_at) return;
+    await db.query('UPDATE bookings SET claimed_back_at = now() WHERE id = $1', [bookingId]);
+    await logEvent(db, { booking: bookingId, actor: userId, what: 'says_returned' });
+  });
+}
+
 export function gotItBack(pool, { bookingId, userId }) {
   return transaction(pool, async (db) => {
     const booking = await lockBooking(db, bookingId);
@@ -240,7 +254,7 @@ export function settleBooking(pool, { bookingId, adminId, outcome, note }) {
     const { rowCount: isAdmin } = await db.query(
       `SELECT 1 FROM users a JOIN users o ON o.block_id = a.block_id WHERE a.id = $1 AND a.role = 'admin' AND o.id = $2`,
       [adminId, booking.owner_id]);
-    if (!isAdmin) fail('ADMIN_ONLY', "Only this block's admin can settle this.");
+    if (!isAdmin) fail('ADMIN_ONLY', 'Only an admin can settle this.');
     if (!['out', 'late', 'disputed'].includes(booking.status)) fail('NOT_OUT', 'This item is not out right now.');
     await setStatus(db, booking, outcome, { actor: adminId, note });
     if (outcome === 'lost') await db.query('UPDATE items SET active = false WHERE id = $1', [booking.item_id]);
@@ -248,6 +262,8 @@ export function settleBooking(pool, { bookingId, adminId, outcome, note }) {
 }
 
 // ---------- Called by the worker when time runs out ----------
+
+const MISSED = 'Nobody recorded the pickup';
 
 export async function markLate(db, bookingId) {
   const booking = await lockBooking(db, bookingId);
@@ -263,8 +279,18 @@ export async function rescue(db, bookingId) {
 }
 
 // Nobody recorded a pickup. The app can't tell whose fault that was, so it frees the item and blames nobody.
+// It asks other people once. After a second missed pickup, the borrower must ask again themselves.
 export async function releaseMissed(db, bookingId) {
-  await setStatus(db, await lockBooking(db, bookingId), 'released', { note: 'Nobody recorded the pickup' });
+  const booking = await lockBooking(db, bookingId);
+  await setStatus(db, booking, 'released', { note: MISSED });
+  if (!booking.ask_id) return;
+  const { rowCount: missed } = await db.query('SELECT 1 FROM events WHERE ask_id = $1 AND note = $2', [booking.ask_id, MISSED]);
+  if (missed === 1) await reopenAsk(db, booking.ask_id);
+}
+
+// The owner had a day to disagree with "I returned it".
+export async function closeClaim(db, bookingId) {
+  await setStatus(db, await lockBooking(db, bookingId), 'returned', { note: 'The borrower returned it, and the owner did not disagree' });
 }
 
 export async function remind(db, bookingId) {
