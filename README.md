@@ -1,33 +1,41 @@
 # Anyone?
 
-Borrow what you need from someone in your own hostel block, without messaging 200 people.
+Borrow what you need from someone on your campus, without messaging 200 people.
 
 Tap what you need, such as an iron or a screwdriver. Anyone? asks a few people who have the item, and tries the next few if nobody answers. When one says yes, everyone else is told it's sorted. You can also ask for an item ahead, without double bookings, and an item that nobody collects is released.
 
 Built for Dev Duel, Elan \& nVision 2027 (IIT Hyderabad).
 Theme: Beyond the Group Chat. Focus area: Booking shared resources.
 
-**Status:** the server is built and tested: asking, booking, pickup, returns, sign-in, alerts, reports and admin tools. Next: the website and the live link.
+**Try it without an account:** open `/demo` on the site. You get a private practice campus with made-up students, and you control the phones of the person who asks, three people who can help, and the admin. There you can also let three people say yes at the same moment, and make an item late.
 
 ## Run it on your computer
 
-You need Node.js 20.12 or newer. You don't need to install PostgreSQL, because the project starts its own copy.
+You need Node.js 20.19 or newer (or 22.12 or newer). You don't need to install PostgreSQL, because the project starts its own copy.
 
 ```
-cd server
+cd web
+npm install
+npm run build
+cd ../server
 npm install
 npm run dev
 ```
 
-Sign in with any `@college.edu` email. The code is printed in the terminal.
+Open http://localhost:3000. Sign in with any `@college.edu` email. The code is printed in the terminal.
 
-Run the tests with `npm test`.
+To change the website, keep the server running, start `npm run dev` in `web/` in a second terminal, and open http://localhost:5173. It shows each change at once.
+
+Run the server tests with `npm test` in `server/`.
 
 ## Run it on a server
 
 1. Create a PostgreSQL database, copy `server/.env.example` to `server/.env`, and fill it in.
-2. Prepare the database once, with the names of your blocks: `npm run setup -- "Block A" "Block B"`
-3. Start it with `npm start`, behind something that adds HTTPS.
+2. Prepare the database once, with the name of your campus: `npm run setup -- "Main campus"`. With more than one name, each one is a separate group of students, and people choose theirs when they join.
+3. Build the website: `npm install` and `npm run build` in `web/`. The server shows it from `web/dist`.
+4. Start the server with `npm start`, behind something that adds HTTPS.
+
+When you install a newer version, build the website again and restart the server. The server adds new columns and items to an older database by itself.
 
 ## How it works
 
@@ -40,18 +48,38 @@ Open phones get live updates: PostgreSQL tells every server who should look agai
 | File in `server/` | What it does |
 |---|---|
 | `db/schema.sql` | The main tables, and the rule that stops double bookings |
+| `db/details.sql` | Columns that we added later: descriptions, meeting places and models |
+| `db/item-types.js` | The list of items, their groups and the usual models |
 | `src/who-to-ask.js` | Picks which people to ask, and how many |
 | `src/asks.js` | Asking, accepting, declining and trying the next group |
 | `src/bookings.js` | Booking ahead, pickup codes, returns, late items and problems |
 | `src/planner.js` | When an item is late, finds the best way to move the next bookings to other units |
 | `src/plans.js` | Asks everyone in such a plan, and moves the bookings only if all say yes |
 | `src/worker.js` | Acts when time runs out |
-| `src/admin.js` | Reports, and what a block's admin can do |
+| `src/admin.js` | Reports, and what an admin can do |
 | `src/auth.js` | Sign-in with a code sent to a college email |
 | `src/alerts.js` | Turns events into phone alerts |
 | `src/live.js` | Tells open phones that something changed |
 | `src/api.js` | The web API |
-| `src/demo.js` | A private practice block for every visitor |
+| `src/demo.js` | A private practice campus for every visitor |
+
+| File in `web/src/` | What it does |
+|---|---|
+| `App.jsx`, `router.js` | Choose the screen for the address, so Back, reload and links from alerts work |
+| `data.jsx` | The data that all screens share. It asks again when the server says that something changed |
+| `api.js` | Every call to the server, with errors in plain words |
+| `ui.jsx`, `style.css` | The parts that screens are made of, and how they look |
+| `catalog.js` | Groups, pictures and the places on the campus map |
+| `push.js`, `../public/sw.js` | Phone alerts, also when the site is closed |
+| `screens/` | The screens: `Borrow`, `Request` (waiting), `Booking`, `Lend`, `Activity`, `Items`, `Account`, `Admin`, `SignIn`, `Demo` |
+| `art/` | Our own drawings and the scenes that the backpack plays in |
+
+### What people see, and when
+
+- **An alert starts with the place**, such as "At the Library? Someone needs your calculator". The app can't know where people are, so the person decides if they are near.
+- **It shows no name.** Someone could add fake items to learn who is where. The names appear only after a yes.
+- **A few words can go with each request and each item**, up to 80 characters, for example "round pin, for a Dell laptop". The app only shows them. A person decides if the item is suitable. Private items never show words, names or places on a locked phone.
+- **One person gets at most 10 requests a day** for items that others need now.
 
 ### Nobody is booked or moved without a yes
 
@@ -59,6 +87,13 @@ Open phones get live updates: PostgreSQL tells every server who should look agai
 - **The borrower chooses the model.** Items have a model, such as "Casio fx-991EX". Someone books "any model" or "only this model", and in the second case another model is never offered.
 - **An owner who goes home sets a return date.** Their items can't be booked or asked for until then. Bookings that they already agreed to are treated as "I can't".
 - **An old yes is checked.** Two hours before the start, the app asks the owner "is this still OK?" if they said yes long before. If they don't answer, the booking stays, but the borrower is warned and the app looks for a backup.
+
+### When people don't do their part
+
+- **Nobody comes:** after 10 minutes the item is free again, and the app asks other people once more for the borrower.
+- **The owner doesn't confirm a return:** the borrower taps "I returned it". They can borrow again at once, and the loan closes after 24 hours if the owner doesn't object.
+- **Something is broken or lost:** an admin sees the full history of the loan and decides. Someone who lost an item can't borrow until an admin allows it.
+- **Rude or fake requests:** anyone can report a request or a person. An admin can block and unblock people.
 
 ### When an item is late
 
@@ -70,16 +105,20 @@ A plan has at most three moves, and the planner picks the one that needs a yes f
 
 ## Limits
 
-- It needs enough people in one block to be useful.
+- It needs enough people on one campus to be useful.
+- It asks people who listed the item. It does not know who is near.
+- The six places on the map are examples. Another campus changes them in `web/src/catalog.js`.
 - It can't force anyone to return an item.
-- A late item can be replaced only if the block has another bookable one that fits, and if everyone agrees. A long chain needs up to six yeses, so it will often fail.
+- A late item can be replaced only if the campus has another bookable one that fits, and if everyone agrees. A long chain needs up to six yeses, so it will often fail.
 - While a plan waits for answers, its units can't be booked. An owner can still lend one to someone who needs it now, and then the plan ends.
 - On an iPhone, alerts work only after the site is added to the home screen.
 
 ## Built with
 
-Node.js and PostgreSQL, with [Express](https://expressjs.com) (web server), [node-postgres](https://node-postgres.com) (database), [Nodemailer](https://nodemailer.com) (email), [web-push](https://github.com/web-push-libs/web-push) (alerts) and [embedded-postgres](https://github.com/leinelissen/embedded-postgres) (development and tests).
+The website uses [React](https://react.dev), [Vite](https://vite.dev) and [GSAP](https://gsap.com) (animation), and the typefaces [Dela Gothic One](https://github.com/syakuzen/DelaGothic) and [Special Gothic](https://github.com/alistairmccready/Special-Gothic) (SIL Open Font License). A few line icons come from [Lucide](https://lucide.dev). The style of the drawings is inspired by [react.gg](https://react.gg). We made all the pictures ourselves with code, and copied none.
+
+The server uses Node.js and PostgreSQL, with [Express](https://expressjs.com) (web server), [node-postgres](https://node-postgres.com) (database), [Nodemailer](https://nodemailer.com) (email), [web-push](https://github.com/web-push-libs/web-push) (alerts) and [embedded-postgres](https://github.com/leinelissen/embedded-postgres) (development and tests).
 
 ## AI tools used
 
-Claude Code, for planning, code and tests. ChatGPT, for comparing ideas. Codex, for criticising and ranking ideas.
+Claude Code, for planning, code, tests, and the design and drawings of the website. ChatGPT, for comparing ideas. Codex, for criticising and ranking ideas.
