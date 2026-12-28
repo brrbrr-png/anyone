@@ -6,6 +6,7 @@ const NAMES = ['Asha', 'Ravi', 'Meera', 'Kabir', 'Divya', 'Arjun', 'Fatima', 'Ro
 // [name, share of students who own one, discreet, consumable]
 const TYPES = [
   // Illustrative ownership shares for demo data, not measured student ownership rates.
+  ['Scientific calculator', 0.35],
   ['Screwdriver set', 0.18], ['Formal shoes', 0.12], ['Blazer', 0.10],
   ['Weighing scale', 0.16], ['Iron', 0.12], ['Steamer', 0.08],
   ['HDMI cable', 0.10], ['Laptop charger', 0.25], ['Type-C charger', 0.45],
