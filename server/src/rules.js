@@ -1,0 +1,30 @@
+// The numbers and checks that every part of the app shares.
+export const ROUND_SECONDS = 120;   // how long a group has before the next one is asked
+export const COLLECT_SECONDS = 600; // how long an item is kept for someone
+export const MAX_ROUNDS = 4;
+export const DAILY_ASKS = 3;        // nobody is asked more often than this in one day
+export const MAX_WRONG_CODES = 5;
+export const MAX_NO_SHOWS = 3;      // in 30 days, before booking ahead is paused
+export const MAX_UPCOMING = 3;      // bookings one person can have waiting
+
+// A rule was broken. The message is safe to show to the user.
+export class RuleError extends Error {
+  constructor(code, message, details = {}) {
+    super(message);
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export const fail = (code, message, details) => { throw new RuleError(code, message, details); };
+
+// Locks the person's row, so two requests from the same person are handled one after the other.
+export async function checkCanBorrow(db, userId) {
+  const { rows: [user] } = await db.query('SELECT * FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
+  if (!user) fail('NOT_FOUND', 'We could not find your account.');
+  if (user.blocked) fail('BLOCKED', 'Your account is blocked. Please talk to your block admin.');
+  const { rowCount } = await db.query(
+    `SELECT 1 FROM bookings WHERE borrower_id = $1 AND status IN ('late', 'disputed') LIMIT 1`, [userId]);
+  if (rowCount) fail('RETURN_FIRST', 'Please return the item you still have before borrowing another.');
+  return user;
+}
