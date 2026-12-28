@@ -4,13 +4,19 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.12"
   },
   "scripts": {
-    "test": "node test/run.js"
+    "test": "node test/run.js",
+    "dev": "node dev.js",
+    "setup": "node setup.js",
+    "start": "node server.js"
   },
   "dependencies": {
-    "pg": "^8.23.1"
+    "express": "^5.3.0",
+    "nodemailer": "^11.4.1",
+    "pg": "^8.23.1",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "embedded-postgres": "^19.0.0-beta.20"

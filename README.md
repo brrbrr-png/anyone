@@ -2,39 +2,60 @@
 
 Borrow what you need from someone in your own hostel block, without messaging 200 people.
 
-Tap what you need, such as a calculator or a lab coat. Anyone? asks only the few people most likely to help. When one says yes, everyone else is told it's sorted. You can also book an item ahead, without double bookings or no-shows.
+Tap what you need, such as an iron or a screwdriver. Anyone? asks a few people who have the item, and tries the next few if nobody answers. When one says yes, everyone else is told it's sorted. You can also book an item ahead, without double bookings, and an item that nobody collects is released.
 
 Built for Dev Duel, Elan \& nVision 2027 (IIT Hyderabad).
 Theme: Beyond the Group Chat. Focus area: Booking shared resources.
 
-**Status:** the core works and is tested: asking, accepting, booking ahead, pickup codes, returns and no-shows. Next: login, web API, website and the live link.
+**Status:** the server is built and tested: asking, booking, pickup, returns, sign-in, alerts, reports and admin tools. Next: the website and the live link.
 
-## Run the tests
+## Run it on your computer
 
-You need Node.js 20 or newer. You don't need to install PostgreSQL, because the tests start their own copy.
+You need Node.js 20.12 or newer. You don't need to install PostgreSQL, because the project starts its own copy.
 
 ```
 cd server
 npm install
-npm test
+npm run dev
 ```
 
-## How the code is organised
+Sign in with any `@college.edu` email. The code is printed in the terminal.
+
+Run the tests with `npm test`.
+
+## Run it on a server
+
+1. Create a PostgreSQL database, copy `server/.env.example` to `server/.env`, and fill it in.
+2. Prepare the database once, with the names of your blocks: `npm run setup -- "Block A" "Block B"`
+3. Start it with `npm start`, behind something that adds HTTPS.
+
+## How it works
+
+A website talks to one Express server, which keeps everything in PostgreSQL. The server also runs two small jobs every second: a worker that acts when time runs out, and a sender for phone alerts. Every deadline is stored in the database, so a restart loses nothing.
 
 | File in `server/` | What it does |
 |---|---|
-| `db/schema.sql` | The tables, and the rule that stops double bookings |
-| `db/sample-block.js` | A made-up hostel block for testing and demos |
-| `src/who-to-ask.js` | Picks the fewest people likely to give a yes |
+| `db/schema.sql` | The main tables, and the rule that stops double bookings |
+| `src/who-to-ask.js` | Picks which people to ask, and how many |
 | `src/asks.js` | Asking, accepting, declining and trying the next group |
-| `src/bookings.js` | Booking ahead, pickup codes, returns and disputes |
-| `src/worker.js` | Acts when time runs out: next group, late items, no-shows |
+| `src/bookings.js` | Booking ahead, pickup codes, returns, late items and problems |
+| `src/worker.js` | Acts when time runs out |
+| `src/admin.js` | Reports, and what a block's admin can do |
+| `src/auth.js` | Sign-in with a code sent to a college email |
+| `src/alerts.js` | Turns events into phone alerts |
+| `src/api.js` | The web API |
+| `src/demo.js` | A private practice block for every visitor |
 
-## Tech stack
+## Limits
 
-Node.js and PostgreSQL. Libraries: [`pg`](https://node-postgres.com) (database driver) and [`embedded-postgres`](https://github.com/leinelissen/embedded-postgres) (tests only).
+- It needs enough people in one block to be useful.
+- It can't force anyone to return an item.
+- On an iPhone, alerts work only after the site is added to the home screen.
+
+## Built with
+
+Node.js and PostgreSQL, with [Express](https://expressjs.com) (web server), [node-postgres](https://node-postgres.com) (database), [Nodemailer](https://nodemailer.com) (email), [web-push](https://github.com/web-push-libs/web-push) (alerts) and [embedded-postgres](https://github.com/leinelissen/embedded-postgres) (development and tests).
 
 ## AI tools used
 
-Claude Code, for planning and code. ChatGPT, for comparing ideas.
-
+Claude Code, for planning, code and tests. ChatGPT, for comparing ideas. Codex, for criticising and ranking ideas.
