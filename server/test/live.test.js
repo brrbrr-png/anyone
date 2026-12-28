@@ -91,3 +91,18 @@ test('the live connection to the database breaks: it comes back, and phones are 
   await until(() => phone.changes >= 2, 'a normal update');
   phone.close();
 });
+
+test('the late-item demo through a real server: the phones see the chain happen', async () => {
+  const server = await startServer();
+  const demo = await server.call(null, 'POST', '/demo');
+  const [asha, first, second, ravi] = demo.phones;
+  const from = async (phone) => (await server.call(phone.token, 'GET', '/home')).borrowing[0]?.person;
+  await server.call(asha.token, 'POST', '/demo/bookings');
+  assert.deepEqual([await from(asha), await from(ravi)], [first.name, second.name]);
+  const phone = await server.listen(asha.token);
+  await server.call(asha.token, 'POST', '/demo/late');
+  await until(async () => await from(asha) === second.name && await from(ravi) === first.name, 'the chain', 4000);
+  assert.ok(phone.changes >= 1);
+  phone.close();
+  assert.equal((await server.call(asha.token, 'POST', '/demo/bookings')).error, 'ALREADY_READY');
+});

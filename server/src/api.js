@@ -7,7 +7,7 @@ import { removeSubscription, saveSubscription, sendAlert } from './alerts.js';
 import { acceptAsk, cancelAsk, createAsk, declineAsk } from './asks.js';
 import { sendCode, signIn, signOut, userFromToken } from './auth.js';
 import { bookAhead, cancelBooking, gotItBack, handOver, helperFellThrough, reportProblem, settleBooking } from './bookings.js';
-import { createDemo } from './demo.js';
+import { createDemo, makeDemoLate, prepareLateDemo } from './demo.js';
 import { home } from './home.js';
 import { addItem, bookableItems, itemTypes, myItems, removeItem, setBookable } from './items.js';
 import { fail, RuleError } from './rules.js';
@@ -28,7 +28,7 @@ const optional = (value, name, max) => (value == null || value === '' ? undefine
 
 const yesNo = (value, name) => (typeof value === 'boolean' ? value : fail('BAD_INPUT', `"${name}" must be true or false.`));
 
-const STATUS = { NOT_SIGNED_IN: 401, NOT_YOURS: 403, NOT_ASKED: 403, ADMIN_ONLY: 403, BLOCKED: 403, NOT_FOUND: 404, SLOW_DOWN: 429, TOO_SOON: 429 };
+const STATUS = { NOT_SIGNED_IN: 401, NOT_YOURS: 403, NOT_ASKED: 403, ADMIN_ONLY: 403, DEMO_ONLY: 403, BLOCKED: 403, NOT_FOUND: 404, SLOW_DOWN: 429, TOO_SOON: 429 };
 const statusOf = (code) => STATUS[code] ?? (code.startsWith('BAD_') ? 400 : 409);
 
 // Limits how often one address can do something in an hour. The limits are generous, because a whole hostel
@@ -126,6 +126,9 @@ export function createApi(pool, settings) {
     if (!sendPush) fail('NO_ALERTS', 'Alerts are not switched on for this server.');
     return { phones: await sendAlert(pool, sendPush, { userId, tag: `test-${Date.now()}`, title: 'Alerts are working', body: 'We will tell you when a neighbour needs something.' }) };
   }));
+
+  api.post('/demo/bookings', act((req) => prepareLateDemo(pool, req.user)));
+  api.post('/demo/late', act((req) => makeDemoLate(pool, req.user)));
 
   api.post('/reports', act((req, userId) => reportPerson(pool, { reporterId: userId, reportedId: whole(req.body.personId, 'person'), reason: text(req.body.reason, 'reason', 500) })));
   api.get('/admin', act((req, adminId) => adminOverview(pool, adminId)));
