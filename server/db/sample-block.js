@@ -1,0 +1,71 @@
+// Fills a block with made-up students and items. No real people.
+import { transaction } from '../src/db.js';
+
+const NAMES = ['Asha', 'Ravi', 'Meera', 'Kabir', 'Divya', 'Arjun', 'Fatima', 'Rohan', 'Sneha', 'Joseph', 'Priya', 'Imran'];
+
+// [name, share of students who own one, discreet, consumable]
+const TYPES = [
+  ['Scientific calculator', 0.35], ['Laptop charger', 0.25], ['Type-C charger', 0.45], ['Lab coat', 0.30],
+  ['Drafter', 0.15], ['Multimeter', 0.05], ['Projector', 0], ['HDMI cable', 0.10],
+  ['Umbrella', 0.30], ['Extension board', 0.20], ['Iron', 0.12], ['Sanitary pad', 0.25, true, true],
+];
+
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+export function createSampleBlock(pool, { name = 'Sample Block', students = 120, speedup = 1 } = {}) {
+  return transaction(pool, async (db) => {
+    const { rows: [block] } = await db.query('INSERT INTO blocks (name, speedup) VALUES ($1, $2) RETURNING *', [name, speedup]);
+
+    for (const [type, , discreet = false, consumable = false] of TYPES)
+      await db.query(`INSERT INTO item_types (name, discreet, consumable) VALUES ($1, $2, $3)
+                      ON CONFLICT (name) DO NOTHING`, [type, discreet, consumable]);
+    const { rows: types } = await db.query('SELECT * FROM item_types');
+    const typeId = (type) => types.find((t) => t.name === type).id;
+
+    // Rooms run 101-110, 201-210 and so on. The first student is the block's admin.
+    const people = Array.from({ length: students }, (_, i) => {
+      const room = (Math.floor(i / 10) + 1) * 100 + (i % 10) + 1;
+      return { name: `${NAMES[i % NAMES.length]} ${room}`, email: `room${room}.block${block.id}@example.edu`,
+        role: i === 0 ? 'admin' : 'student', discreet: Math.random() < 0.4 };
+    });
+    const { rows: users } = await db.query(
+      `INSERT INTO users (block_id, name, email, role, discreet_helper)
+       SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::boolean[]) RETURNING *`,
+      [block.id, people.map((p) => p.name), people.map((p) => p.email), people.map((p) => p.role), people.map((p) => p.discreet)]);
+
+    const items = [];
+    for (const user of users)
+      for (const [type, share] of TYPES)
+        if (Math.random() < share) items.push({ type: typeId(type), owner: user.id, club: null, bookable: Math.random() < 0.3 });
+    items.push({ type: typeId('Projector'), owner: users[1].id, club: 'Film Club', bookable: true });
+    items.push({ type: typeId('Multimeter'), owner: users[2].id, club: 'Robotics Club', bookable: true });
+    await db.query(
+      `INSERT INTO items (type_id, owner_id, club, bookable)
+       SELECT * FROM unnest($1::int[], $2::int[], $3::text[], $4::boolean[])`,
+      [items.map((i) => i.type), items.map((i) => i.owner), items.map((i) => i.club), items.map((i) => i.bookable)]);
+
+    await addPastAnswers(db, users, typeId('Scientific calculator'));
+    return { block, users, types };
+  });
+}
+
+// Some old answers, so the app already knows who usually helps.
+async function addPastAnswers(db, users, type) {
+  const { rows: asks } = await db.query(
+    `INSERT INTO asks (asker_id, type_id, minutes, status, round, created_at)
+     SELECT asker, $2, 60, 'expired', 1, now() - interval '3 days' FROM unnest($1::int[]) AS asker RETURNING id, asker_id`,
+    [Array.from({ length: 40 }, () => pick(users).id), type]);
+  const helpful = new Map(users.map((u) => [u.id, Math.random() * 0.8]));
+  const answers = new Map();
+  for (const ask of asks)
+    for (let i = 0; i < 6; i++) {
+      const user = pick(users);
+      if (user.id !== ask.asker_id)
+        answers.set(`${ask.id}-${user.id}`, [ask.id, user.id, Math.random() < helpful.get(user.id) ? 'yes' : pick(['no', 'ignored'])]);
+    }
+  const rows = [...answers.values()];
+  await db.query(
+    `INSERT INTO pings (ask_id, user_id, status, reason, sent_at)
+     SELECT a, u, s, 'Sample history', now() - interval '3 days' FROM unnest($1::int[], $2::int[], $3::text[]) AS t(a, u, s)`,
+    [rows.map((r) => r[0]), rows.map((r) => r[1]), rows.map((r) => r[2])]);
+}

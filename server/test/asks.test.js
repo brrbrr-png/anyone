@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { createSampleBlock } from '../db/sample-block.js';
+import { acceptAsk, cancelAsk, createAsk, declineAsk } from '../src/asks.js';
+import { helperFellThrough } from '../src/bookings.js';
+import { tick } from '../src/worker.js';
+import { ageAsk, code, makeBlock, pingsOf, releaseTogether, row, startDatabase } from './helpers.js';
+
+let pool, stop;
+before(async () => { ({ pool, stop } = await startDatabase()); });
+after(() => stop?.());
+
+const askFor = (b, user = b.asha) => createAsk(pool, user.id, { typeId: b.type.id, minutes: 60 });
+
+test('asks a few owners, never the asker or people without the item', async () => {
+  const b = await makeBlock(pool, { helpers: 12 });
+  await b.addItem(b.asha);
+  const ask = await askFor(b);
+  assert.equal(ask.asked.length, 5);
+  assert.ok(ask.asked.every((id) => b.owners.some((o) => o.id === id)));
+});
+
+test('20 people say yes at the same moment: exactly one wins', async () => {
+  const b = await makeBlock(pool, { helpers: 20 });
+  const ask = await askFor(b);
+  for (const o of b.owners)
+    await pool.query(`INSERT INTO pings (ask_id, user_id, reason) VALUES ($1, $2, 'test') ON CONFLICT DO NOTHING`, [ask.id, o.id]);
+  const results = await releaseTogether(pool, ask.id, b.owners.map((o) => () => acceptAsk(pool, { askId: ask.id, userId: o.id })));
+  assert.equal(results.filter((r) => r.accepted).length, 1);
+  const { rows } = await pool.query('SELECT * FROM bookings WHERE ask_id = $1', [ask.id]);
+  assert.equal(rows.length, 1);
+  const answers = Object.values(await pingsOf(pool, ask.id));
+  assert.equal(answers.filter((s) => s === 'yes').length, 1);
+  assert.equal(answers.filter((s) => s === 'too_late').length, 19);
+});
+
+test('one calculator cannot be promised to two people at once', async () => {
+  const b = await makeBlock(pool);
+  const ravi = await b.addUser('ravi');
+  const asks = [await askFor(b), await askFor(b, ravi)];
+  const results = await Promise.allSettled(asks.map((a) => acceptAsk(pool, { askId: a.id, userId: b.owners[0].id })));
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.equal(results.find((r) => r.status === 'rejected').reason.code, 'ITEM_BUSY');
+});
+
+test('only people who were asked can accept', async () => {
+  const b = await makeBlock(pool);
+  const ask = await askFor(b);
+  const stranger = await b.addUser('stranger');
+  await b.addItem(stranger);
+  await assert.rejects(acceptAsk(pool, { askId: ask.id, userId: stranger.id }), code('NOT_ASKED'));
+});
+
+test('one request at a time, even when tapped 10 times at once', async () => {
+  const b = await makeBlock(pool, { helpers: 3 });
+  const results = await Promise.allSettled(Array.from({ length: 10 }, () => askFor(b)));
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.ok(results.filter((r) => r.status === 'rejected').every((r) => r.reason.code === 'ONE_AT_A_TIME'));
+});
+
+test('nobody is asked more than 3 times a day, even by 10 requests at once', async () => {
+  const b = await makeBlock(pool);
+  const people = [];
+  for (let i = 0; i < 10; i++) people.push(await b.addUser(`person${i}`));
+  await Promise.all(people.map((p) => askFor(b, p)));
+  const { rows: [{ count }] } = await pool.query('SELECT count(*)::int FROM pings WHERE user_id = $1', [b.owners[0].id]);
+  assert.equal(count, 3);
+});
+
+test('quiet and blocked people are left alone', async () => {
+  const b = await makeBlock(pool, { helpers: 3 });
+  await pool.query('UPDATE users SET quiet = true WHERE id = $1', [b.owners[0].id]);
+  await pool.query('UPDATE users SET blocked = true WHERE id = $1', [b.owners[1].id]);
+  assert.deepEqual((await askFor(b)).asked, [b.owners[2].id]);
+});
+
+test('private items are asked only of people who opted in', async () => {
+  const b = await makeBlock(pool, { helpers: 2 });
+  await pool.query('UPDATE item_types SET discreet = true WHERE id = $1', [b.type.id]);
+  await pool.query('UPDATE users SET discreet_helper = true WHERE id = $1', [b.owners[1].id]);
+  assert.deepEqual((await askFor(b)).asked, [b.owners[1].id]);
+});
+
+test('says so straight away when nobody has one', async () => {
+  const b = await makeBlock(pool, { helpers: 0 });
+  assert.equal((await askFor(b)).status, 'expired');
+});
+
+test('no answer in 2 minutes: the next group is asked, then it stops', async () => {
+  const b = await makeBlock(pool, { helpers: 7 });
+  const ask = await askFor(b);
+  await tick(pool);
+  assert.equal((await row(pool, 'asks', ask.id)).round, 1, 'too early to ask more people');
+  await ageAsk(pool, ask.id, 121);
+  await tick(pool);
+  assert.equal(Object.keys(await pingsOf(pool, ask.id)).length, 7);
+  await ageAsk(pool, ask.id, 121);
+  await tick(pool);
+  assert.equal((await row(pool, 'asks', ask.id)).status, 'expired');
+  assert.ok(Object.values(await pingsOf(pool, ask.id)).every((s) => s === 'ignored'));
+});
+
+test('the demo block runs its timers faster', async () => {
+  const b = await makeBlock(pool, { helpers: 7, speedup: 12 });
+  const ask = await askFor(b);
+  await ageAsk(pool, ask.id, 11);
+  await tick(pool);
+  assert.equal((await row(pool, 'asks', ask.id)).round, 2);
+});
+
+test('if everyone says no, the next group is asked immediately', async () => {
+  const b = await makeBlock(pool, { helpers: 7 });
+  const ask = await askFor(b);
+  for (const id of ask.asked) await declineAsk(pool, { askId: ask.id, userId: id });
+  assert.equal((await row(pool, 'asks', ask.id)).round, 2);
+});
+
+test('cancelling clears every phone, and people who had no time to answer are not blamed', async () => {
+  const b = await makeBlock(pool, { helpers: 3 });
+  const ask = await askFor(b);
+  const { cleared } = await cancelAsk(pool, { askId: ask.id, userId: b.asha.id });
+  assert.equal(cleared.length, 3);
+  assert.ok(Object.values(await pingsOf(pool, ask.id)).every((s) => s === 'cleared'));
+  await assert.rejects(cancelAsk(pool, { askId: ask.id, userId: b.asha.id }), code('TOO_LATE'));
+});
+
+test('helper goes silent: the app goes back to someone who was willing', async () => {
+  const b = await makeBlock(pool, { helpers: 3 });
+  const ask = await askFor(b);
+  const [first, second] = ask.asked;
+  const { bookingId } = await acceptAsk(pool, { askId: ask.id, userId: first });
+  assert.equal((await acceptAsk(pool, { askId: ask.id, userId: second })).accepted, false);
+  await helperFellThrough(pool, { bookingId, userId: b.asha.id });
+  assert.equal((await row(pool, 'asks', ask.id)).status, 'open');
+  assert.equal((await pingsOf(pool, ask.id))[first], 'ignored');
+  assert.equal((await acceptAsk(pool, { askId: ask.id, userId: second })).accepted, true);
+});
+
+test('accept and cancel at the same moment never both succeed', async () => {
+  for (let i = 0; i < 10; i++) {
+    const b = await makeBlock(pool);
+    const ask = await askFor(b);
+    const [accepted, cancelled] = await Promise.allSettled([
+      acceptAsk(pool, { askId: ask.id, userId: b.owners[0].id }), cancelAsk(pool, { askId: ask.id, userId: b.asha.id })]);
+    assert.notEqual(accepted.value?.accepted ?? false, cancelled.status === 'fulfilled');
+  }
+});
+
+test('the sample block works from start to finish', async () => {
+  const { block, users, types } = await createSampleBlock(pool, { students: 120 });
+  assert.equal(users.length, 120);
+  const typeId = types.find((t) => t.name === 'Scientific calculator').id;
+  const ask = await createAsk(pool, users[5].id, { typeId, minutes: 60 });
+  assert.ok(ask.asked.length >= 1 && ask.asked.length <= 8);
+  assert.equal((await acceptAsk(pool, { askId: ask.id, userId: ask.asked[0] })).accepted, true);
+  assert.equal((await createSampleBlock(pool, { students: 20 })).block.id > block.id, true, 'a second visitor gets a separate block');
+});

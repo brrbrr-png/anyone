@@ -1,0 +1,49 @@
+// Moves things along when nobody taps anything. Every deadline is stored in the database,
+// so nothing is lost if the server restarts.
+import { nextRound } from './asks.js';
+import { markLate, markNoShow, rescue } from './bookings.js';
+import { transaction } from './db.js';
+
+// The order matters: a late item is found first, so the next person is rescued and not marked as a no-show.
+const JOBS = [
+  { name: 'late', run: markLate,
+    due: `SELECT id FROM bookings WHERE status = 'out' AND upper(during) < now()` },
+  { name: 'rescued', run: rescue,
+    due: `SELECT id FROM bookings b WHERE status = 'held' AND lower(during) <= now() AND EXISTS (
+            SELECT 1 FROM bookings o WHERE o.item_id = b.item_id AND o.id <> b.id AND o.status IN ('late', 'disputed'))` },
+  { name: 'noShows', run: markNoShow,
+    due: `SELECT id FROM bookings WHERE status = 'held' AND collect_by < now()` },
+  { name: 'rounds', run: nextRound,
+    due: `SELECT id FROM asks WHERE status = 'open' AND next_round_at <= now()` },
+];
+
+// Handles everything that is due, one row at a time. SKIP LOCKED leaves rows that someone is
+// using right now, so several servers could do this together without repeating work.
+export async function tick(pool) {
+  const done = {};
+  for (const job of JOBS) {
+    done[job.name] = 0;
+    const doOne = () => transaction(pool, async (db) => {
+      const { rows: [row] } = await db.query(`${job.due} LIMIT 1 FOR UPDATE SKIP LOCKED`);
+      if (row) await job.run(db, row.id);
+      return Boolean(row);
+    });
+    while (await doOne()) done[job.name]++;
+  }
+  return done;
+}
+
+export function startWorker(pool, { every = 1000, onError = console.error } = {}) {
+  let timer, running, stopped = false;
+  const loop = async () => {
+    running = tick(pool).catch(onError);
+    await running;
+    if (!stopped) timer = setTimeout(loop, every);
+  };
+  loop();
+  return async function stop() {
+    stopped = true;
+    clearTimeout(timer);
+    await running;
+  };
+}
