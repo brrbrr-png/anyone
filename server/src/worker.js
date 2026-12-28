@@ -1,18 +1,21 @@
 // Moves things along when nobody taps anything. Every deadline is stored in the database,
 // so nothing is lost if the server restarts.
 import { nextRound } from './asks.js';
-import { markLate, markNoShow, rescue } from './bookings.js';
+import { markLate, releaseMissed, remind, rescue } from './bookings.js';
 import { transaction } from './db.js';
+import { REMIND_MINUTES } from './rules.js';
 
-// The order matters: a late item is found first, so the next person is rescued and not marked as a no-show.
+// The order matters: a late item is found first, so the next person is rescued instead of just losing the booking.
 const JOBS = [
   { name: 'late', run: markLate,
     due: `SELECT id FROM bookings WHERE status = 'out' AND upper(during) < now()` },
   { name: 'rescued', run: rescue,
     due: `SELECT id FROM bookings b WHERE status = 'held' AND lower(during) <= now() AND EXISTS (
             SELECT 1 FROM bookings o WHERE o.item_id = b.item_id AND o.id <> b.id AND o.status IN ('late', 'disputed'))` },
-  { name: 'noShows', run: markNoShow,
+  { name: 'missed', run: releaseMissed,
     due: `SELECT id FROM bookings WHERE status = 'held' AND collect_by < now()` },
+  { name: 'reminders', run: remind,
+    due: `SELECT id FROM bookings WHERE status = 'out' AND NOT reminded AND upper(during) < now() + interval '${REMIND_MINUTES} minutes'` },
   { name: 'rounds', run: nextRound,
     due: `SELECT id FROM asks WHERE status = 'open' AND next_round_at <= now()` },
 ];
@@ -33,10 +36,11 @@ export async function tick(pool) {
   return done;
 }
 
-export function startWorker(pool, { every = 1000, onError = console.error } = {}) {
+// Runs a job again and again, never twice at once. Returns a function that stops it cleanly.
+export function repeat(job, { every = 1000, onError = console.error } = {}) {
   let timer, running, stopped = false;
   const loop = async () => {
-    running = tick(pool).catch(onError);
+    running = job().catch(onError);
     await running;
     if (!stopped) timer = setTimeout(loop, every);
   };

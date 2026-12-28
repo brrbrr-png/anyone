@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createSampleBlock } from '../db/sample-block.js';
-import { acceptAsk, cancelAsk, createAsk, declineAsk } from '../src/asks.js';
+import { acceptAsk, cancelAsk, createAsk, declineAsk, nextRound } from '../src/asks.js';
 import { helperFellThrough } from '../src/bookings.js';
+import { transaction } from '../src/db.js';
 import { tick } from '../src/worker.js';
 import { ageAsk, code, makeBlock, pingsOf, releaseTogether, row, startDatabase } from './helpers.js';
 
@@ -25,8 +26,8 @@ test('20 people say yes at the same moment: exactly one wins', async () => {
   const ask = await askFor(b);
   for (const o of b.owners)
     await pool.query(`INSERT INTO pings (ask_id, user_id, reason) VALUES ($1, $2, 'test') ON CONFLICT DO NOTHING`, [ask.id, o.id]);
-  const results = await releaseTogether(pool, ask.id, b.owners.map((o) => () => acceptAsk(pool, { askId: ask.id, userId: o.id })));
-  assert.equal(results.filter((r) => r.accepted).length, 1);
+  const results = await releaseTogether(pool, 'asks', ask.id, b.owners.map((o) => () => acceptAsk(pool, { askId: ask.id, userId: o.id })));
+  assert.equal(results.filter((r) => r.value?.accepted).length, 1);
   const { rows } = await pool.query('SELECT * FROM bookings WHERE ask_id = $1', [ask.id]);
   assert.equal(rows.length, 1);
   const answers = Object.values(await pingsOf(pool, ask.id));
@@ -143,6 +144,18 @@ test('accept and cancel at the same moment never both succeed', async () => {
     const [accepted, cancelled] = await Promise.allSettled([
       acceptAsk(pool, { askId: ask.id, userId: b.owners[0].id }), cancelAsk(pool, { askId: ask.id, userId: b.asha.id })]);
     assert.notEqual(accepted.value?.accepted ?? false, cancelled.status === 'fulfilled');
+  }
+});
+
+test('accepting while the next group is being asked: nobody is left waiting for a finished request', async () => {
+  for (let i = 0; i < 6; i++) {
+    const b = await makeBlock(pool, { helpers: 9 });
+    const ask = await askFor(b);
+    const actions = [() => acceptAsk(pool, { askId: ask.id, userId: ask.asked[0] }), () => transaction(pool, (db) => nextRound(db, ask.id))];
+    const results = await releaseTogether(pool, 'asks', ask.id, i % 2 ? actions : actions.reverse());
+    assert.ok(results.some((r) => r.value?.accepted));
+    assert.equal((await row(pool, 'asks', ask.id)).status, 'matched');
+    assert.ok(!Object.values(await pingsOf(pool, ask.id)).includes('waiting'));
   }
 });
 

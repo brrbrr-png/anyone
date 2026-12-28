@@ -6,6 +6,7 @@ CREATE EXTENSION IF NOT EXISTS btree_gist;
 CREATE TABLE blocks (
   id       INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   name     TEXT NOT NULL,
+  demo     BOOLEAN NOT NULL DEFAULT false,  -- made-up students, hidden from real sign-ups
   speedup  INT NOT NULL DEFAULT 1 CHECK (speedup BETWEEN 1 AND 60)  -- the demo runs its timers faster
 );
 
@@ -14,6 +15,7 @@ CREATE TABLE users (
   block_id         INT NOT NULL REFERENCES blocks,
   email            TEXT NOT NULL UNIQUE,
   name             TEXT NOT NULL,
+  room             TEXT NOT NULL DEFAULT '',  -- shown only once two people are matched
   role             TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'admin')),
   quiet            BOOLEAN NOT NULL DEFAULT false,  -- "don't ask me right now"
   discreet_helper  BOOLEAN NOT NULL DEFAULT false,  -- happy to help with private requests
@@ -79,8 +81,7 @@ CREATE INDEX pings_by_user ON pings (user_id, sent_at);
 
 -- "Need it now" and "book ahead" both end up here, so the same rules protect both.
 --   held -> out -> returned              the normal path
---   held -> no_show                      the borrower never collected it
---   held -> released                     the owner's side fell through
+--   held -> released                     the owner fell through, or nobody recorded a pickup
 --   held -> cancelled                    the borrower changed their mind
 --   out  -> late -> returned
 --   out / late -> disputed -> returned or lost   (an admin decides)
@@ -89,11 +90,12 @@ CREATE TABLE bookings (
   item_id      INT NOT NULL REFERENCES items,
   borrower_id  INT NOT NULL REFERENCES users,
   ask_id       INT REFERENCES asks,  -- NULL when it was booked ahead
-  during       TSTZRANGE NOT NULL,
+  during       TSTZRANGE NOT NULL CHECK (NOT isempty(during)),
   collect_by   TIMESTAMPTZ NOT NULL,
   status       TEXT NOT NULL DEFAULT 'held' CHECK (status IN
-                 ('held', 'out', 'late', 'returned', 'no_show', 'released', 'cancelled', 'disputed', 'lost')),
+                 ('held', 'out', 'late', 'returned', 'released', 'cancelled', 'disputed', 'lost')),
   wrong_codes  INT NOT NULL DEFAULT 0,
+  reminded     BOOLEAN NOT NULL DEFAULT false,  -- told that the return time is close
   -- No double bookings: one item can't have two active bookings whose times overlap.
   EXCLUDE USING gist (item_id WITH =, during WITH &&) WHERE (status IN ('held', 'out', 'late'))
 );
@@ -108,6 +110,7 @@ CREATE TABLE reports (
   reported_id  INT NOT NULL REFERENCES users,
   reason       TEXT NOT NULL CHECK (length(reason) BETWEEN 1 AND 500),
   status       TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'dismissed', 'blocked')),
+  handled_by   INT REFERENCES users,
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (reporter_id <> reported_id)
 );

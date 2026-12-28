@@ -11,7 +11,7 @@ const FREE_NOW = `i.active AND NOT EXISTS (
   SELECT 1 FROM bookings b WHERE b.item_id = i.id AND (b.status IN ('out', 'late', 'disputed')
     OR (b.status = 'held' AND b.during && tstzrange(now(), now() + make_interval(mins => $2)))))`;
 
-async function lockAsk(db, askId) {
+export async function lockAsk(db, askId) {
   const { rows: [ask] } = await db.query(
     `SELECT a.*, u.block_id, bl.speedup, t.name AS type, t.discreet
      FROM asks a JOIN users u ON u.id = a.asker_id JOIN blocks bl ON bl.id = u.block_id JOIN item_types t ON t.id = a.type_id
@@ -87,7 +87,7 @@ async function expire(db, ask, note) {
 
 // Closes the ask and clears it from everyone's phone. Not answering counts against
 // someone only if they had the full time to answer.
-async function finishAsk(db, ask, status) {
+export async function finishAsk(db, ask, status) {
   await db.query('UPDATE asks SET status = $2, next_round_at = NULL WHERE id = $1', [ask.id, status]);
   const { rows } = await db.query(
     `UPDATE pings SET status = CASE WHEN sent_at <= now() - make_interval(secs => $2) THEN 'ignored' ELSE 'cleared' END
@@ -172,12 +172,14 @@ export async function reopenAsk(db, askId, helperId) {
   const { rowCount: willing } = await db.query(
     `UPDATE pings p SET status = 'waiting', sent_at = now() FROM users u
      WHERE p.ask_id = $1 AND u.id = p.user_id AND NOT u.quiet AND NOT u.blocked AND p.status IN ('cleared', 'too_late')`, [askId]);
-  if (willing) await waitForAnswers(db, ask, ask.round);
-  else await startRound(db, ask);
   await logEvent(db, { ask: askId, what: 'reopened' });
+  if (!willing) return void await startRound(db, ask);
+  await waitForAnswers(db, ask, ask.round);
+  await logEvent(db, { ask: askId, what: 'asked_again', note: `Asked ${willing} people again` });
 }
 
 // Called by the worker when a group's time is up.
 export async function nextRound(db, askId) {
-  await startRound(db, await lockAsk(db, askId));
+  const ask = await lockAsk(db, askId);
+  if (ask.status === 'open') await startRound(db, ask); // someone may have accepted while we waited for the lock
 }

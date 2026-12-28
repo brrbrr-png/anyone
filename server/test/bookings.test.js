@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { acceptAsk, createAsk } from '../src/asks.js';
-import { bookAhead, cancelBooking, gotItBack, handOver, helperFellThrough, pickupCode, reportProblem, settleDispute } from '../src/bookings.js';
-import { startWorker, tick } from '../src/worker.js';
-import { ageBooking, code, makeBlock, row, soon, startDatabase } from './helpers.js';
+import { bookAhead, cancelBooking, gotItBack, handOver, helperFellThrough, pickupCode, reportProblem, settleBooking } from '../src/bookings.js';
+import { repeat, tick } from '../src/worker.js';
+import { ageBooking, code, makeBlock, releaseTogether, row, soon, startDatabase } from './helpers.js';
 
 const SECRET = 'test-secret';
 let pool, stop;
@@ -93,27 +93,47 @@ test('12 wrong codes at once: only 5 tries count, then the pickup is released', 
   assert.equal(await status(bookingId), 'released');
 });
 
-test('not collected in 10 minutes: it becomes a no-show and the slot is free again', async () => {
+test('nobody recorded the pickup in 10 minutes: the item is free again and nobody is blamed', async () => {
   const b = await makeBlock(pool);
   const ravi = await b.addUser('ravi');
-  const { bookingId } = await book(b, b.asha, 0, 60);
-  await tick(pool);
-  assert.equal(await status(bookingId), 'held');
-  await ageBooking(pool, bookingId, 11);
-  await assert.rejects(pickUp(b, bookingId, b.asha), code('CANNOT_HAND_OVER'));
-  await tick(pool);
-  assert.equal(await status(bookingId), 'no_show');
+  for (let i = 0; i < 4; i++) {
+    const { bookingId } = await book(b, b.asha, 0, 60);
+    await tick(pool);
+    assert.equal(await status(bookingId), 'held');
+    await ageBooking(pool, bookingId, 11);
+    await assert.rejects(pickUp(b, bookingId, b.asha), code('CANNOT_HAND_OVER'));
+    await tick(pool);
+    assert.equal(await status(bookingId), 'released');
+  }
   await book(b, ravi, 0, 40);
 });
 
-test('three no-shows pause booking ahead', async () => {
+test('an item that is late or in dispute cannot be booked', async () => {
   const b = await makeBlock(pool);
-  for (let i = 0; i < 3; i++) {
-    const { bookingId } = await book(b, b.asha, 0, 60);
-    await ageBooking(pool, bookingId, 11);
-    await tick(pool);
-  }
-  await assert.rejects(book(b, b.asha, 60, 120), code('PAUSED'));
+  const ravi = await b.addUser('ravi');
+  const { bookingId } = await book(b, b.asha, 0, 60);
+  await pickUp(b, bookingId, b.asha);
+  await ageBooking(pool, bookingId, 65);
+  await assert.rejects(book(b, ravi, 120, 180), code('NOT_BACK'), 'even before the worker has noticed');
+  await tick(pool);
+  await assert.rejects(book(b, ravi, 120, 180), code('NOT_BACK'));
+  await reportProblem(pool, { bookingId, userId: b.owners[0].id, note: 'Still not back' });
+  await assert.rejects(book(b, ravi, 120, 180), code('NOT_BACK'));
+  await settleBooking(pool, { bookingId, adminId: b.admin.id, outcome: 'returned', note: 'Found it' });
+  await book(b, ravi, 120, 180);
+});
+
+test('one reminder is sent shortly before the return time', async () => {
+  const b = await makeBlock(pool);
+  const { bookingId } = await book(b, b.asha, 0, 60);
+  await pickUp(b, bookingId, b.asha);
+  const reminders = async () => (await pool.query(`SELECT 1 FROM events WHERE booking_id = $1 AND what = 'due_soon'`, [bookingId])).rowCount;
+  await tick(pool);
+  assert.equal(await reminders(), 0);
+  await ageBooking(pool, bookingId, 50);
+  await tick(pool);
+  await tick(pool);
+  assert.equal(await reminders(), 1);
 });
 
 test('late item: the borrower cannot borrow more, and the next person gets a new search', async () => {
@@ -134,7 +154,7 @@ test('late item: the borrower cannot borrow more, and the next person gets a new
   await ageBooking(pool, first, 75);
   await ageBooking(pool, second, 75);
   await tick(pool);
-  assert.equal(await status(second), 'released', 'not blamed as a no-show');
+  assert.equal(await status(second), 'released', 'the booking is given up');
   const { rows: [ask] } = await pool.query('SELECT * FROM asks WHERE asker_id = $1', [ravi.id]);
   assert.equal(ask.status, 'open');
   await gotItBack(pool, { bookingId: first, userId: b.owners[0].id });
@@ -146,8 +166,9 @@ test('an item still out cannot be handed to the next person', async () => {
   const ravi = await b.addUser('ravi');
   const { bookingId: first } = await book(b, b.asha, 0, 60);
   await pickUp(b, first, b.asha);
+  const { bookingId: second } = await book(b, ravi, 61, 121);
   await ageBooking(pool, first, 65);
-  const { bookingId: second } = await book(b, ravi, 0, 30);
+  await ageBooking(pool, second, 65);
   await assert.rejects(pickUp(b, second, ravi), code('STILL_OUT'));
 });
 
@@ -164,7 +185,7 @@ test('disputes: only this block\'s admin can settle them, and a lost item is ret
   const { bookingId } = await borrowed(b);
   await pickUp(b, bookingId, b.asha);
   await reportProblem(pool, { bookingId, userId: b.owners[0].id, note: 'Screen is cracked' });
-  const settle = (admin) => settleDispute(pool, { bookingId, adminId: admin.id, outcome: 'lost', note: 'Asha will replace it' });
+  const settle = (admin) => settleBooking(pool, { bookingId, adminId: admin.id, outcome: 'lost', note: 'Asha will replace it' });
   await assert.rejects(settle(b.asha), code('ADMIN_ONLY'));
   await assert.rejects(settle(other.admin), code('ADMIN_ONLY'));
   await settle(b.admin);
@@ -182,6 +203,18 @@ test('pickup and cancel at the same moment never both succeed', async () => {
   }
 });
 
+test('pickup and release at the same moment never both succeed', async () => {
+  for (let i = 0; i < 6; i++) {
+    const b = await makeBlock(pool);
+    const { bookingId } = await borrowed(b);
+    const pickup = await pickupCode(pool, SECRET, { bookingId, userId: b.asha.id });
+    const actions = [() => handOver(pool, SECRET, { bookingId, userId: b.owners[0].id, code: pickup }),
+      () => helperFellThrough(pool, { bookingId, userId: b.asha.id })];
+    const results = await releaseTogether(pool, 'bookings', bookingId, i % 2 ? actions : actions.reverse());
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  }
+});
+
 test('several workers at once do each job only once', async () => {
   const b = await makeBlock(pool, { helpers: 8 });
   const ids = [];
@@ -191,7 +224,7 @@ test('several workers at once do each job only once', async () => {
     ids.push(bookingId);
   }
   await Promise.all(Array.from({ length: 5 }, () => tick(pool)));
-  const { rows } = await pool.query(`SELECT count(*)::int AS n FROM events WHERE what = 'no_show' AND booking_id = ANY($1)`, [ids]);
+  const { rows } = await pool.query(`SELECT count(*)::int AS n FROM events WHERE what = 'released' AND booking_id = ANY($1)`, [ids]);
   assert.equal(rows[0].n, 8);
 });
 
@@ -199,8 +232,8 @@ test('the worker runs by itself and stops cleanly', async () => {
   const b = await makeBlock(pool);
   const { bookingId } = await book(b, b.asha, 0, 60);
   await ageBooking(pool, bookingId, 11);
-  const stopWorker = startWorker(pool, { every: 20 });
+  const stopWorker = repeat(() => tick(pool), { every: 20 });
   for (let i = 0; i < 100 && await status(bookingId) === 'held'; i++) await new Promise((r) => setTimeout(r, 20));
   await stopWorker();
-  assert.equal(await status(bookingId), 'no_show');
+  assert.equal(await status(bookingId), 'released');
 });

@@ -1,6 +1,14 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import pg from 'pg';
 
 export const createPool = (connectionString, options = {}) => new pg.Pool({ connectionString, ...options });
+
+// Creates the tables. schema.sql comes first, because the other files build on it.
+export async function applySchema(pool) {
+  const folder = new URL('../db/', import.meta.url);
+  const files = readdirSync(folder).filter((f) => f.endsWith('.sql') && f !== 'schema.sql').sort();
+  for (const file of ['schema.sql', ...files]) await pool.query(readFileSync(new URL(file, folder), 'utf8'));
+}
 
 // Runs several queries as one unit: either all of them are saved or none are.
 export async function transaction(pool, work) {

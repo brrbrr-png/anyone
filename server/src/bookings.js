@@ -2,9 +2,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { openAsk, reopenAsk } from './asks.js';
 import { logEvent, transaction } from './db.js';
-import { checkCanBorrow, COLLECT_SECONDS, fail, MAX_NO_SHOWS, MAX_UPCOMING, MAX_WRONG_CODES } from './rules.js';
+import { checkCanBorrow, COLLECT_SECONDS, fail, MAX_UPCOMING, MAX_WRONG_CODES } from './rules.js';
 
-async function lockBooking(db, bookingId) {
+export async function lockBooking(db, bookingId) {
   const { rows: [booking] } = await db.query(
     `SELECT b.*, lower(b.during) AS starts, upper(b.during) AS ends, now() AS now, i.owner_id, i.type_id, t.consumable
      FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
@@ -12,7 +12,7 @@ async function lockBooking(db, bookingId) {
   return booking ?? fail('NOT_FOUND', 'This booking does not exist.');
 }
 
-async function setStatus(db, booking, status, { actor = null, note = null } = {}) {
+export async function setStatus(db, booking, status, { actor = null, note = null } = {}) {
   await db.query('UPDATE bookings SET status = $2 WHERE id = $1', [booking.id, status]);
   await logEvent(db, { ask: booking.ask_id, booking: booking.id, actor, what: status, note });
 }
@@ -28,20 +28,20 @@ export async function bookAhead(pool, userId, { itemId, from, to }) {
   try {
     return await transaction(pool, async (db) => {
       const user = await checkCanBorrow(db, userId);
-      const { rows: [counts] } = await db.query(
-        `SELECT count(*) FILTER (WHERE status = 'no_show' AND lower(during) > now() - interval '30 days')::int AS no_shows,
-                count(*) FILTER (WHERE status = 'held')::int AS upcoming
-         FROM bookings WHERE borrower_id = $1`, [userId]);
-      if (counts.no_shows >= MAX_NO_SHOWS) fail('PAUSED', 'Booking ahead is paused because you missed 3 pickups this month.');
-      if (counts.upcoming >= MAX_UPCOMING) fail('TOO_MANY', `You can have ${MAX_UPCOMING} bookings waiting at a time.`);
+      const { rows: [{ upcoming }] } = await db.query(
+        `SELECT count(*)::int AS upcoming FROM bookings WHERE borrower_id = $1 AND status = 'held'`, [userId]);
+      if (upcoming >= MAX_UPCOMING) fail('TOO_MANY', `You can have ${MAX_UPCOMING} bookings waiting at a time.`);
 
       const { rows: [item] } = await db.query(
-        `SELECT i.*, bl.speedup
+        `SELECT i.*, bl.speedup, EXISTS (
+           SELECT 1 FROM bookings b WHERE b.item_id = i.id AND (b.status IN ('late', 'disputed')
+             OR (b.status = 'out' AND upper(b.during) < now()))) AS not_back
          FROM items i JOIN item_types t ON t.id = i.type_id JOIN users o ON o.id = i.owner_id JOIN blocks bl ON bl.id = o.block_id
          WHERE i.id = $1 AND i.active AND i.bookable AND NOT t.discreet AND NOT t.consumable
            AND o.block_id = $2 AND NOT o.blocked`, [itemId, user.block_id]);
       if (!item) fail('NOT_BOOKABLE', 'This item cannot be booked ahead.');
       if (item.owner_id === userId) fail('YOUR_OWN', 'This one is already yours.');
+      if (item.not_back) fail('NOT_BACK', 'This item has not come back yet, so it cannot be booked.');
 
       const { rows: [booking] } = await db.query(
         `INSERT INTO bookings (item_id, borrower_id, during, collect_by)
@@ -94,7 +94,7 @@ export function helperFellThrough(pool, { bookingId, userId }) {
   });
 }
 
-async function release(db, booking, why) {
+export async function release(db, booking, why) {
   await setStatus(db, booking, 'released', why);
   if (booking.ask_id) await reopenAsk(db, booking.ask_id, booking.owner_id);
   else await findAnother(db, booking);
@@ -110,7 +110,7 @@ async function findAnother(db, booking) {
 // ---------- Pickup and return ----------
 
 // The 4-digit code is worked out from a secret, so it is never stored in the database.
-function codeFor(secret, bookingId) {
+export function codeFor(secret, bookingId) {
   if (!secret) throw new Error('HANDOVER_SECRET is not set');
   const hash = createHmac('sha256', secret).update(`pickup:${bookingId}`).digest();
   return String(hash.readUInt32BE(0) % 10_000).padStart(4, '0');
@@ -160,7 +160,7 @@ export function gotItBack(pool, { bookingId, userId }) {
   });
 }
 
-// ---------- Disputes ----------
+// ---------- Problems ----------
 
 export function reportProblem(pool, { bookingId, userId, note }) {
   return transaction(pool, async (db) => {
@@ -171,7 +171,8 @@ export function reportProblem(pool, { bookingId, userId, note }) {
   });
 }
 
-export function settleDispute(pool, { bookingId, adminId, outcome, note }) {
+// An admin can also settle a loan that nobody reported, for example when the owner forgets to confirm.
+export function settleBooking(pool, { bookingId, adminId, outcome, note }) {
   if (!['returned', 'lost'].includes(outcome)) fail('BAD_OUTCOME', 'Choose returned or lost.');
   return transaction(pool, async (db) => {
     const booking = await lockBooking(db, bookingId);
@@ -179,7 +180,7 @@ export function settleDispute(pool, { bookingId, adminId, outcome, note }) {
       `SELECT 1 FROM users a JOIN users o ON o.block_id = a.block_id WHERE a.id = $1 AND a.role = 'admin' AND o.id = $2`,
       [adminId, booking.owner_id]);
     if (!isAdmin) fail('ADMIN_ONLY', "Only this block's admin can settle this.");
-    if (booking.status !== 'disputed') fail('NO_DISPUTE', 'There is no open problem with this booking.');
+    if (!['out', 'late', 'disputed'].includes(booking.status)) fail('NOT_OUT', 'This item is not out right now.');
     await setStatus(db, booking, outcome, { actor: adminId, note });
     if (outcome === 'lost') await db.query('UPDATE items SET active = false WHERE id = $1', [booking.item_id]);
   });
@@ -200,6 +201,13 @@ export async function rescue(db, bookingId) {
   await release(db, await lockBooking(db, bookingId), { note: 'The item was not back in time' });
 }
 
-export async function markNoShow(db, bookingId) {
-  await setStatus(db, await lockBooking(db, bookingId), 'no_show');
+// Nobody recorded a pickup. The app can't tell whose fault that was, so it frees the item and blames nobody.
+export async function releaseMissed(db, bookingId) {
+  await setStatus(db, await lockBooking(db, bookingId), 'released', { note: 'Nobody recorded the pickup' });
+}
+
+export async function remind(db, bookingId) {
+  const booking = await lockBooking(db, bookingId);
+  await db.query('UPDATE bookings SET reminded = true WHERE id = $1', [bookingId]);
+  await logEvent(db, { booking: booking.id, what: 'due_soon' });
 }

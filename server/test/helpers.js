@@ -1,7 +1,6 @@
 // Shared by the test files. Run them with "npm test", which starts the database first.
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { createPool } from '../src/db.js';
+import { applySchema, createPool } from '../src/db.js';
 
 const CONNECTIONS = 22; // 20 people at once, plus two for the test itself
 
@@ -17,7 +16,7 @@ export async function startDatabase() {
   const url = new URL(server);
   url.pathname = `/${name}`;
   const pool = createPool(url.href, { max: CONNECTIONS, idleTimeoutMillis: 0 });
-  await pool.query(readFileSync(new URL('../db/schema.sql', import.meta.url), 'utf8'));
+  await applySchema(pool);
   // Open every connection now. Otherwise the slow first connect would spread out the "same moment" tests.
   const connections = await Promise.all(Array.from({ length: CONNECTIONS }, () => pool.connect()));
   connections.forEach((c) => c.release());
@@ -47,15 +46,14 @@ export async function makeBlock(pool, { helpers = 1, speedup = 1 } = {}) {
   return { block, type, asha, admin, owners, items, addUser, addItem };
 }
 
-// A fair race. The test holds the ask's row until every action is waiting for it, then lets go.
+// A fair race. The test holds one row until every action is waiting for it, then lets go.
 // Without this, a faster connection could finish before the others had even started.
-export async function releaseTogether(pool, askId, actions) {
+export async function releaseTogether(pool, table, id, actions) {
   const holder = await pool.connect();
   try {
     await holder.query('BEGIN');
-    await holder.query('SELECT 1 FROM asks WHERE id = $1 FOR UPDATE', [askId]);
-    const results = Promise.all(actions.map((action) => action()));
-    results.catch(() => {}); // reported by the return below
+    await holder.query(`SELECT 1 FROM ${table} WHERE id = $1 FOR UPDATE`, [id]);
+    const results = Promise.allSettled(actions.map((action) => action()));
     for (let waiting = 0, tries = 0; waiting < actions.length; tries++) {
       if (tries > 500) throw new Error(`Only ${waiting} of ${actions.length} actions reached the race`);
       await new Promise((r) => setTimeout(r, 20));
