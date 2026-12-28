@@ -12,26 +12,31 @@ const TYPES = [
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
+export async function addItemTypes(db) {
+  for (const [type, , discreet = false, consumable = false] of TYPES)
+    await db.query(`INSERT INTO item_types (name, discreet, consumable) VALUES ($1, $2, $3)
+                    ON CONFLICT (name) DO NOTHING`, [type, discreet, consumable]);
+}
+
 export function createSampleBlock(pool, { name = 'Sample Block', students = 120, speedup = 1 } = {}) {
   return transaction(pool, async (db) => {
-    const { rows: [block] } = await db.query('INSERT INTO blocks (name, speedup) VALUES ($1, $2) RETURNING *', [name, speedup]);
+    const { rows: [block] } = await db.query('INSERT INTO blocks (name, speedup, demo) VALUES ($1, $2, true) RETURNING *', [name, speedup]);
 
-    for (const [type, , discreet = false, consumable = false] of TYPES)
-      await db.query(`INSERT INTO item_types (name, discreet, consumable) VALUES ($1, $2, $3)
-                      ON CONFLICT (name) DO NOTHING`, [type, discreet, consumable]);
+    await addItemTypes(db);
     const { rows: types } = await db.query('SELECT * FROM item_types');
     const typeId = (type) => types.find((t) => t.name === type).id;
 
     // Rooms run 101-110, 201-210 and so on. The first student is the block's admin.
     const people = Array.from({ length: students }, (_, i) => {
       const room = (Math.floor(i / 10) + 1) * 100 + (i % 10) + 1;
-      return { name: `${NAMES[i % NAMES.length]} ${room}`, email: `room${room}.block${block.id}@example.edu`,
+      return { name: NAMES[i % NAMES.length], room: String(room), email: `room${room}.block${block.id}@example.edu`,
         role: i === 0 ? 'admin' : 'student', discreet: Math.random() < 0.4 };
     });
     const { rows: users } = await db.query(
-      `INSERT INTO users (block_id, name, email, role, discreet_helper)
-       SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::boolean[]) RETURNING *`,
-      [block.id, people.map((p) => p.name), people.map((p) => p.email), people.map((p) => p.role), people.map((p) => p.discreet)]);
+      `INSERT INTO users (block_id, name, room, email, role, discreet_helper)
+       SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::boolean[]) RETURNING *`,
+      [block.id, people.map((p) => p.name), people.map((p) => p.room), people.map((p) => p.email),
+        people.map((p) => p.role), people.map((p) => p.discreet)]);
 
     const items = [];
     for (const user of users)
