@@ -35,7 +35,7 @@ test('20 people say yes at the same moment: exactly one wins', async () => {
   assert.equal(answers.filter((s) => s === 'too_late').length, 19);
 });
 
-test('one calculator cannot be promised to two people at once', async () => {
+test('one item cannot be promised to two people at once', async () => {
   const b = await makeBlock(pool);
   const ravi = await b.addUser('ravi');
   const asks = [await askFor(b), await askFor(b, ravi)];
@@ -162,7 +162,8 @@ test('accepting while the next group is being asked: nobody is left waiting for 
 test('the sample block works from start to finish', async () => {
   const { block, users, types } = await createSampleBlock(pool, { students: 120 });
   assert.equal(users.length, 120);
-  const typeId = types.find((t) => t.name === 'Scientific calculator').id;
+  // Every sample block has one guaranteed club projector, so this test is deterministic.
+  const typeId = types.find((t) => t.name === 'Projector').id;
   const ask = await createAsk(pool, users[5].id, { typeId, minutes: 60 });
   assert.ok(ask.asked.length >= 1 && ask.asked.length <= 8);
   assert.equal((await acceptAsk(pool, { askId: ask.id, userId: ask.asked[0] })).accepted, true);
