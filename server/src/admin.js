@@ -2,6 +2,7 @@
 import { finishAsk, lockAsk } from './asks.js';
 import { lockBooking, release, setStatus } from './bookings.js';
 import { logEvent, transaction } from './db.js';
+import { refuse } from './planner.js';
 import { fail } from './rules.js';
 
 // Admins can only act inside their own block.
@@ -89,7 +90,9 @@ export function blockPerson(pool, { userId, adminId }) {
       const booking = await lockBooking(db, id);
       if (booking.status !== 'held') continue;
       const why = { actor: adminId, note: 'The person was blocked' };
-      if (booking.owner_id === userId) await release(db, booking, why);
+      // Someone who booked a type keeps the booking: the planner sees that this owner is out and finds another.
+      if (booking.owner_id === userId && booking.any_unit) await refuse(db, booking, why);
+      else if (booking.owner_id === userId) await release(db, booking, why);
       else await setStatus(db, booking, 'cancelled', why);
     }
   });

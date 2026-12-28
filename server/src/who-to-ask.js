@@ -18,8 +18,8 @@ function shuffle(list) {
   return copy;
 }
 
-// people: [{ id, yes, asked }]. Returns the chosen people and the chance that at least one says yes.
-export function chooseHelpers(people, average) {
+// people: [{ id, yes, asked }]. askAll skips the target, for the demo, where every phone is on screen. Returns the chosen people and the chance that at least one says yes.
+export function chooseHelpers(people, average, askAll = false) {
   // Shuffling first means people with equal chances take turns.
   const ranked = shuffle(people)
     .map((p) => ({ ...p, chance: chanceOfYes(p.yes, p.asked, average) }))
@@ -28,7 +28,7 @@ export function chooseHelpers(people, average) {
   const chosen = [];
   let everyoneSaysNo = 1;
   for (const person of ranked) {
-    if (chosen.length === MAX_GROUP || 1 - everyoneSaysNo >= TARGET) break;
+    if (chosen.length === MAX_GROUP || (!askAll && 1 - everyoneSaysNo >= TARGET)) break;
     chosen.push(person);
     everyoneSaysNo *= 1 - person.chance;
   }

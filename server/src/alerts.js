@@ -1,5 +1,6 @@
 // Turns events ("Ravi accepted") into phone alerts ("Ravi has an iron for you").
 import { transaction } from './db.js';
+import { UNIT_LOST } from './planner.js';
 import { fail } from './rules.js';
 
 // ---------- Which phones ----------
@@ -25,7 +26,13 @@ export const removeSubscription = (pool, userId, endpoint) =>
 
 // ---------- What to say, and to whom ----------
 
-const time = (date) => date.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+const inIndia = (date, parts) => date.toLocaleString('en-IN', { ...parts, timeZone: 'Asia/Kolkata' });
+const DAY = { weekday: 'short', day: 'numeric', month: 'short' };
+const clock = (date) => inIndia(date, { hour: 'numeric', minute: '2-digit' });
+// Says the day too, unless it is today.
+const time = (date) => (inIndia(date, DAY) === inIndia(new Date(), DAY) ? clock(date) : `${inIndia(date, DAY)}, ${clock(date)}`);
+// The type and the model, for example: Calculator (Casio fx-991EX)
+const ITEM_NAME = `t.name || CASE WHEN i.model = '' THEN '' ELSE ' (' || i.model || ')' END`;
 
 const lasts = (minutes) => (minutes % 60 ? `${minutes} minutes` : `${minutes / 60} hour${minutes === 60 ? '' : 's'}`);
 
@@ -43,7 +50,7 @@ async function alertsForAsk(pool, event) {
     case 'round':
     case 'asked_again': // the ones who were asked in the same step as this event
       return pings.filter((p) => p.status === 'waiting' && p.sent_at.getTime() === event.at.getTime())
-        .map((p) => ({ userId: p.user_id, tag, title: `Can you lend ${item}?`, body: `Needed for ${lasts(ask.minutes)}. ${ask.discreet ? '' : p.reason}`.trim() }));
+        .map((p) => ({ userId: p.user_id, question: ask.id, tag, title: `Can you lend ${item}?`, body: `Needed for ${lasts(ask.minutes)}. ${ask.discreet ? '' : p.reason}`.trim() }));
     case 'accepted': return sorted();
     case 'cancelled': return sorted();
     case 'expired': return [{ userId: ask.asker_id, tag, title: 'Nobody found this time', body: 'Open the app to share your request another way.' }];
@@ -54,27 +61,74 @@ async function alertsForAsk(pool, event) {
 
 async function alertsForBooking(pool, event) {
   const { rows: [b] } = await pool.query(
-    `SELECT b.*, lower(b.during) AS starts, upper(b.during) AS ends, i.owner_id, t.name AS type, o.name AS owner, p.name AS borrower
+    `SELECT b.*, lower(b.during) AS starts, upper(b.during) AS ends, i.owner_id, ${ITEM_NAME} AS type, o.name AS owner, o.room, p.name AS borrower,
+            (SELECT owner_id FROM items WHERE id = $2) AS old_owner_id, ${UNIT_LOST} AS unit_lost
      FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
-     JOIN users o ON o.id = i.owner_id JOIN users p ON p.id = b.borrower_id WHERE b.id = $1`, [event.booking_id]);
+     JOIN users o ON o.id = i.owner_id JOIN users p ON p.id = b.borrower_id WHERE b.id = $1`, [event.booking_id, event.from_item_id]);
   const to = (userId, title, body) => ({ userId, title, body, tag: `booking-${b.id}` });
   const both = (title, body) => [b.borrower_id, b.owner_id].filter((id) => id !== event.actor_id).map((id) => to(id, title, body));
 
   switch (event.what) {
     case 'accepted': return [to(b.borrower_id, `${b.owner} said yes!`, `Pick up "${b.type}" by ${time(b.collect_by)}.`)];
-    case 'booked': return [to(b.owner_id, `${b.borrower} booked "${b.type}"`, `From ${time(b.starts)} to ${time(b.ends)}.`)];
+    case 'booked': return b.confirmed_at === null
+      ? [to(b.owner_id, `Can you lend "${b.type}" to ${b.borrower}?`, `From ${time(b.starts)} to ${time(b.ends)}. Please answer in the app by ${time(b.answer_by)}.`)]
+      : [to(b.owner_id, `${b.borrower} booked "${b.type}"`, `From ${time(b.starts)} to ${time(b.ends)}.`)];
+    case 'confirmed': return [to(b.borrower_id, `${b.owner} said yes`, `"${b.type}" is yours from ${time(b.starts)} to ${time(b.ends)}. Room ${b.room}.`)];
+    case 'check': return b.check_by === null ? [] : [
+      to(b.owner_id, 'Is this still OK?', `${b.borrower} comes for your "${b.type}" at ${time(b.starts)}. Please tap yes or "I can't" in the app.`)];
+    case 'unsure': return !b.unsure || b.status !== 'held' ? [] : [
+      to(b.borrower_id, 'Your booking is not certain', `${b.owner} has not answered us about "${b.type}" at ${time(b.starts)}. Your booking stays${
+        b.any_unit ? ', and we look for a backup.' : ', but you can cancel it and book another one.'}`)];
     case 'cancelled': return both('Booking cancelled', `"${b.type}" is free again.`);
-    case 'released': return both('Pickup released', `${event.note}. "${b.type}" is no longer reserved.`);
+    case 'released': return both(b.confirmed_at === null ? 'Request closed' : 'Pickup released', `${event.note}. "${b.type}" is no longer reserved.${
+      b.ask_id || b.any_unit || b.starts <= event.at ? '' : ' You can book any other one instead.'}`);
     case 'due_soon': return [to(b.borrower_id, `Please return "${b.type}" soon`, `It is due back at ${time(b.ends)}.`)];
     case 'late': return both(`"${b.type}" is late`, 'Please return it, or confirm that it came back.');
-    case 'at_risk': return [to(b.borrower_id, 'Your booking may be delayed', `"${b.type}" has not come back yet. If it stays out, we will look for another one.`)];
+    case 'at_risk': return b.any_unit || !b.unit_lost ? [] : [ // with any_unit, the planner tells them what it found
+      to(b.borrower_id, 'Your booking may be delayed', `"${b.type}" has not come back yet. If it stays out, we will look for another one.`)];
+    case 'moved': return b.status !== 'held' ? [] : [
+      to(b.borrower_id, 'Your pickup place changed', `Your "${b.type}" now comes from ${b.owner}, room ${b.room}. ${b.starts > event.at ? 'The time is the same.' : `Pick it up by ${time(b.collect_by)}.`}`),
+      ...(b.old_owner_id === b.owner_id ? [] : [
+        to(b.owner_id, `${b.borrower} will collect your "${b.type}"`, `From ${time(b.starts)} to ${time(b.ends)}. Their first one is not available. If you can't, please tell us in the app.`),
+        to(b.old_owner_id, 'A booking moved', `${b.borrower} will use another "${b.type}", so yours is not needed at ${time(b.starts)}.`)])];
+    case 'still_looking': return b.status !== 'held' ? [] : [
+      to(b.borrower_id, 'Your booking needs another owner', `The "${b.type}" you booked is not available, and no other one is free yet. We keep looking until ${time(b.starts)}.`)];
+    case 'starts_soon': return b.status !== 'held' ? [] : [
+      to(b.borrower_id, `"${b.type}" at ${time(b.starts)}`, `Pick it up from ${b.owner}, room ${b.room}.`),
+      to(b.owner_id, `${b.borrower} comes at ${time(b.starts)}`, `For your "${b.type}". If you can't, please tell us in the app now.`)];
     case 'disputed': return both('A problem was reported', `Your block admin will look at "${b.type}".`);
     case 'lost': return both('Problem settled', `"${b.type}" was marked as lost.`);
     default: return [];
   }
 }
 
+// A plan asks everyone who is part of it. The tag is the one of the booking, so the result replaces the question.
+async function alertsForPlan(pool, event) {
+  const { rows: moves } = await pool.query(
+    `SELECT m.*, p.status, p.answer_by, p.booking_id AS target_id, b.borrower_id, lower(b.during) AS starts, upper(b.during) AS ends,
+            i.owner_id, i.club, ${ITEM_NAME} AS type, o.name AS owner, k.name AS borrower
+     FROM plans p JOIN plan_moves m ON m.plan_id = p.id JOIN bookings b ON b.id = m.booking_id JOIN items i ON i.id = m.to_item_id
+     JOIN item_types t ON t.id = i.type_id JOIN users o ON o.id = i.owner_id JOIN users k ON k.id = b.borrower_id
+     WHERE p.id = $1 ORDER BY m.booking_id`, [event.plan_id]);
+  return moves.flatMap((m) => {
+    const to = (userId, title, body, more) => ({ userId, title, body, tag: `booking-${m.booking_id}`, ...more });
+    const answer = `Please answer in the app by ${time(m.answer_by)}.`;
+    const asks = [
+      ...(m.borrower_yes !== null ? [] : [m.booking_id === m.target_id
+        ? to(m.borrower_id, `We found another "${m.type}"`, `${m.owner} has one at the same time. Is that OK? ${answer}`)
+        : to(m.borrower_id, 'Can you help a neighbour?', `Their item is late. If you take the "${m.type}" from ${m.owner} at the same time, they can have yours. ${answer}`)]),
+      ...(m.owner_yes !== null ? [] : [
+        to(m.owner_id, `Can you lend "${m.type}" to ${m.borrower}?`, `From ${time(m.starts)} to ${time(m.ends)}. ${answer}`)])];
+    if (event.what === 'plan_asked') return m.status === 'asking' ? asks : [];
+    return [
+      to(m.borrower_id, 'Nothing changes for now', `The other "${m.type}" did not work out.`, { silent: true }),
+      ...(m.club ? [] : [to(m.owner_id, 'Not needed any more', `You can ignore the question about your "${m.type}".`, { silent: true })]),
+    ].filter((a) => a.userId !== event.actor_id);
+  });
+}
+
 export async function alertsFor(pool, event) {
+  if (event.plan_id) return alertsForPlan(pool, event);
   const alerts = [];
   if (event.booking_id) alerts.push(...await alertsForBooking(pool, event));
   if (event.ask_id && (!event.booking_id || event.what === 'accepted')) alerts.push(...await alertsForAsk(pool, event));
@@ -83,18 +137,105 @@ export async function alertsFor(pool, event) {
 
 // ---------- Sending ----------
 
-// Events are ticked off first and sent afterwards. If the server stops in between, an alert can be missed,
-// but nobody is ever alerted twice. The app itself always shows the true state.
-export async function sendDueAlerts(pool, send) {
-  const events = await transaction(pool, async (db) => (await db.query(
-    `UPDATE events SET alerted = true WHERE id IN (
-       SELECT id FROM events WHERE NOT alerted ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED) RETURNING *`)).rows);
-  const alerts = (await Promise.all(events.sort((a, b) => a.id - b.id).map((e) => alertsFor(pool, e)))).flat();
-  await Promise.all(alerts.map((alert) => sendAlert(pool, send, alert)));
-  return alerts;
+// Two steps. First an event becomes one delivery for each phone, saved together with the tick on the event.
+// Then every delivery is sent on its own, and tried again if it fails.
+//
+// Several servers can do this together. A server that takes a delivery has 30 seconds for it. If the server
+// dies, another one takes over after that. So an alert can very rarely arrive twice, but it isn't lost.
+// Twice does no harm: alerts with the same tag replace each other on the phone.
+const LEASE_SECONDS = 30;
+const RETRY_SECONDS = [5, 20, 60];
+const AT_ONCE = 20;
+
+async function prepareDeliveries(pool, onError) {
+  const broken = [];
+  for (;;) {
+    let event;
+    try {
+      await transaction(pool, async (db) => {
+        ({ rows: [event] } = await db.query(
+          'SELECT * FROM events WHERE NOT alerted AND id <> ALL($1::int[]) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED', [broken]));
+        if (!event) return;
+        for (const { userId, question = null, ...message } of await alertsFor(db, event))
+          await db.query(
+            `INSERT INTO deliveries (event_id, user_id, endpoint, question, message)
+             SELECT $1, $2, endpoint, $3, $4 FROM push_subscriptions WHERE user_id = $2 ON CONFLICT DO NOTHING`,
+            [event.id, userId, question, message]);
+        await db.query('UPDATE events SET alerted = true WHERE id = $1', [event.id]);
+      });
+      if (!event) return;
+    } catch (error) {
+      onError(error);
+      if (!event) return;
+      broken.push(event.id);
+    }
+  }
 }
 
-// Returns how many of the person's phones got it.
+// Taking a delivery moves its next try 30 seconds ahead, so nobody else takes it in the meantime.
+const takeDeliveries = async (pool, limit) => (await pool.query(
+  `UPDATE deliveries SET tries = tries + 1, next_try_at = now() + make_interval(secs => $2) WHERE id IN (
+     SELECT id FROM deliveries WHERE state = 'pending' AND next_try_at <= now() ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED) RETURNING *`,
+  [limit, LEASE_SECONDS])).rows;
+
+async function deliver(pool, send, delivery) {
+  // "tries" makes sure that a server that was too slow can't undo the work of the one that took over.
+  const done = (state, wait = 0) => pool.query(
+    'UPDATE deliveries SET state = $3, next_try_at = now() + make_interval(secs => $4) WHERE id = $1 AND tries = $2',
+    [delivery.id, delivery.tries, state, wait]);
+
+  // Not useful any more: the request is sorted, there is newer news about the same thing, someone else
+  // uses this phone now, or it was the last try and the server died.
+  const { rows: [phone] } = await pool.query(
+    `SELECT s.keys FROM push_subscriptions s JOIN deliveries d ON d.endpoint = s.endpoint AND d.user_id = s.user_id
+     WHERE d.id = $1 AND (d.question IS NULL OR EXISTS (
+         SELECT 1 FROM pings p JOIN asks a ON a.id = p.ask_id
+         WHERE p.ask_id = d.question AND p.user_id = d.user_id AND p.status = 'waiting' AND a.status = 'open'))
+       AND NOT EXISTS (SELECT 1 FROM deliveries newer WHERE newer.endpoint = d.endpoint AND newer.id > d.id
+         AND newer.message->>'tag' = d.message->>'tag')`, [delivery.id]);
+  if (!phone) return done('dropped');
+  if (delivery.tries > RETRY_SECONDS.length + 1) return done('failed');
+
+  try {
+    await send({ endpoint: delivery.endpoint, keys: phone.keys }, JSON.stringify(delivery.message));
+  } catch ({ statusCode }) {
+    // 404 and 410 mean the person turned alerts off or removed the app.
+    if ([404, 410].includes(statusCode)) {
+      await pool.query('DELETE FROM push_subscriptions WHERE endpoint = $1', [delivery.endpoint]);
+      return done('dropped');
+    }
+    const temporary = !statusCode || statusCode === 429 || statusCode >= 500;
+    const wait = RETRY_SECONDS[delivery.tries - 1];
+    return temporary && wait ? done('pending', wait) : done('failed');
+  }
+  return done('sent');
+}
+
+// Each pass starts what is due and doesn't wait for it, so one slow phone can't hold up the rest.
+export function alertSender(pool, send, onError = console.error) {
+  const busy = new Set();
+  return {
+    async pass() {
+      await prepareDeliveries(pool, onError);
+      const free = AT_ONCE - busy.size;
+      if (!free) return;
+      for (const delivery of await takeDeliveries(pool, free)) {
+        const sending = deliver(pool, send, delivery).catch(onError).finally(() => busy.delete(sending));
+        busy.add(sending);
+      }
+    },
+    finish: () => Promise.all(busy),
+  };
+}
+
+// One pass that waits until everything is sent.
+export async function sendDueAlerts(pool, send) {
+  const sender = alertSender(pool, send);
+  await sender.pass();
+  await sender.finish();
+}
+
+// Sends one message straight away, for the test button. Returns how many of the person's phones got it.
 export async function sendAlert(pool, send, { userId, ...message }) {
   const { rows: phones } = await pool.query('SELECT * FROM push_subscriptions WHERE user_id = $1', [userId]);
   const results = await Promise.all(phones.map(async ({ endpoint, keys }) => {

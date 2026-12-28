@@ -11,9 +11,11 @@ const FREE_NOW = `i.active AND NOT EXISTS (
   SELECT 1 FROM bookings b WHERE b.item_id = i.id AND (b.status IN ('out', 'late', 'disputed')
     OR (b.status = 'held' AND b.during && tstzrange(now(), now() + make_interval(mins => $2)))))`;
 
+const AT_HOME = '(u.away_until IS NULL OR u.away_until <= now())';
+
 export async function lockAsk(db, askId) {
   const { rows: [ask] } = await db.query(
-    `SELECT a.*, u.block_id, bl.speedup, t.name AS type, t.discreet
+    `SELECT a.*, u.block_id, bl.speedup, bl.demo, t.name AS type, t.discreet
      FROM asks a JOIN users u ON u.id = a.asker_id JOIN blocks bl ON bl.id = u.block_id JOIN item_types t ON t.id = a.type_id
      WHERE a.id = $1 FOR UPDATE OF a`, [askId]);
   return ask ?? fail('NOT_FOUND', 'This request does not exist.');
@@ -33,10 +35,10 @@ export function createAsk(pool, userId, { typeId, minutes }) {
 }
 
 // Also used when a late item leaves the next person with nothing. Returns null if they already have an open ask.
-export async function openAsk(db, userId, { typeId, minutes }) {
+export async function openAsk(db, userId, { typeId, minutes, replaces = null }) {
   const { rows: [created] } = await db.query(
-    `INSERT INTO asks (asker_id, type_id, minutes) VALUES ($1, $2, $3)
-     ON CONFLICT (asker_id) WHERE status = 'open' DO NOTHING RETURNING id`, [userId, typeId, minutes]);
+    `INSERT INTO asks (asker_id, type_id, minutes, replaces_booking) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (asker_id) WHERE status = 'open' DO NOTHING RETURNING id`, [userId, typeId, minutes, replaces]);
   if (!created) return null;
   await logEvent(db, { ask: created.id, actor: userId, what: 'asked' });
   return startRound(db, await lockAsk(db, created.id));
@@ -56,16 +58,18 @@ async function startRound(db, ask) {
               count(*) FILTER (WHERE status IN ('yes', 'too_late', 'no', 'ignored'))::int AS asked,
               count(*) FILTER (WHERE sent_at >= date_trunc('day', now(), 'Asia/Kolkata')) AS today
        FROM pings WHERE user_id = u.id) past
-     WHERE u.block_id = $3 AND u.id <> $4 AND NOT u.quiet AND NOT u.blocked AND (u.discreet_helper OR NOT $5)
-       AND past.today < $6 AND NOT EXISTS (SELECT 1 FROM pings WHERE ask_id = $7 AND user_id = u.id)`,
-    [ask.type_id, ask.minutes, ask.block_id, ask.asker_id, ask.discreet, DAILY_ASKS, ask.id]);
+     WHERE u.block_id = $3 AND u.id <> $4 AND NOT u.quiet AND NOT u.blocked AND ${AT_HOME} AND (u.discreet_helper OR NOT $5)
+       AND (past.today < $6 OR $9) -- a judge may try the demo many times
+       AND NOT EXISTS (SELECT 1 FROM pings WHERE ask_id = $7 AND user_id = u.id)
+       AND NOT EXISTS (SELECT 1 FROM refusals WHERE booking_id = $8 AND owner_id = u.id)`,
+    [ask.type_id, ask.minutes, ask.block_id, ask.asker_id, ask.discreet, DAILY_ASKS, ask.id, ask.replaces_booking, ask.demo]);
   if (!people.length) return expire(db, ask, ask.round ? 'Nobody else to ask' : 'Nobody here has one free');
 
   const { rows: [block] } = await db.query(
     `SELECT count(*) FILTER (WHERE p.status IN ('yes', 'too_late'))::int AS yes,
             count(*) FILTER (WHERE p.status IN ('yes', 'too_late', 'no', 'ignored'))::int AS asked
      FROM pings p JOIN users u ON u.id = p.user_id WHERE u.block_id = $1`, [ask.block_id]);
-  const { chosen, chance } = chooseHelpers(people, blockAverage(block.yes, block.asked));
+  const { chosen, chance } = chooseHelpers(people, blockAverage(block.yes, block.asked), ask.demo);
   for (const person of chosen)
     await db.query('INSERT INTO pings (ask_id, user_id, reason) VALUES ($1, $2, $3)',
       [ask.id, person.id, whyMe({ type: ask.type, ...person })]);
@@ -171,7 +175,7 @@ export async function reopenAsk(db, askId, helperId) {
   await db.query(`UPDATE pings SET status = 'ignored' WHERE ask_id = $1 AND user_id = $2`, [askId, helperId]);
   const { rowCount: willing } = await db.query(
     `UPDATE pings p SET status = 'waiting', sent_at = now() FROM users u
-     WHERE p.ask_id = $1 AND u.id = p.user_id AND NOT u.quiet AND NOT u.blocked AND p.status IN ('cleared', 'too_late')`, [askId]);
+     WHERE p.ask_id = $1 AND u.id = p.user_id AND NOT u.quiet AND NOT u.blocked AND ${AT_HOME} AND p.status IN ('cleared', 'too_late')`, [askId]);
   await logEvent(db, { ask: askId, what: 'reopened' });
   if (!willing) return void await startRound(db, ask);
   await waitForAnswers(db, ask, ask.round);

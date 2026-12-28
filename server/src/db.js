@@ -11,7 +11,19 @@ export async function applySchema(pool) {
 }
 
 // Runs several queries as one unit: either all of them are saved or none are.
+// Two of them can end up waiting for each other. PostgreSQL then stops one (40P01), and nothing of it
+// is saved, so we simply run it again. That's why "work" must only touch the database.
 export async function transaction(pool, work) {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await runOnce(pool, work);
+    } catch (error) {
+      if (error.code !== '40P01' || tries === 3) throw error;
+    }
+  }
+}
+
+async function runOnce(pool, work) {
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
@@ -26,6 +38,6 @@ export async function transaction(pool, work) {
   }
 }
 
-export const logEvent = (db, { ask = null, booking = null, actor = null, what, note = null }) =>
-  db.query('INSERT INTO events (ask_id, booking_id, actor_id, what, note) VALUES ($1, $2, $3, $4, $5)',
-    [ask, booking, actor, what, note]);
+export const logEvent = (db, { ask = null, booking = null, actor = null, what, note = null, fromItem = null, plan = null }) =>
+  db.query('INSERT INTO events (ask_id, booking_id, actor_id, what, note, from_item_id, plan_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+    [ask, booking, actor, what, note, fromItem, plan]);

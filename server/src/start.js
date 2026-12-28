@@ -3,8 +3,9 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import nodemailer from 'nodemailer';
 import * as webpush from 'web-push';
-import { sendDueAlerts } from './alerts.js';
+import { alertSender } from './alerts.js';
 import { createApi } from './api.js';
+import { startLive } from './live.js';
 import { repeat, tick } from './worker.js';
 
 const list = (value) => (value ?? '').split(',').map((v) => v.trim().toLowerCase()).filter(Boolean);
@@ -31,7 +32,10 @@ export async function start(pool, env) {
   const sendPush = pushSender(env);
   if (!sendPush) console.warn('Phone alerts are off, because the VAPID keys are not set.');
 
+  const live = startLive(pool);
+  await live.ready;
   const app = createApi(pool, {
+    live,
     secret: env.APP_SECRET, domains: list(env.COLLEGE_DOMAINS), adminEmails: list(env.ADMIN_EMAILS),
     sendEmail: emailSender(env), sendPush, vapidPublicKey: env.VAPID_PUBLIC_KEY,
     websiteFolder: fileURLToPath(new URL('../../web/dist', import.meta.url)),
@@ -39,12 +43,14 @@ export async function start(pool, env) {
   const server = app.listen(env.PORT ?? 3000);
   await once(server, 'listening');
   const stopWorker = repeat(() => tick(pool));
-  const stopAlerts = repeat(() => sendDueAlerts(pool, sendPush ?? (async () => {})));
+  const sender = alertSender(pool, sendPush ?? (async () => {}));
+  const stopAlerts = repeat(() => sender.pass());
 
   return { port: server.address().port, async stop() {
     server.close();
     server.closeAllConnections();
-    await Promise.all([stopWorker(), stopAlerts()]);
+    await Promise.all([stopWorker(), stopAlerts(), live.stop()]);
+    await sender.finish();
     await pool.end();
   } };
 }
