@@ -16,13 +16,22 @@ export async function addItem(pool, userId, { typeId, bookable }) {
   return item ?? fail('BAD_INPUT', 'Choose an item from the list. You can list up to 30.');
 }
 
+// The owner's standing yes to bookings. Switching it off stops new ones, and the ones they already have stay.
+export async function setBookable(pool, userId, { itemId, bookable }) {
+  const { rows: [item] } = await pool.query(
+    `UPDATE items i SET bookable = $3 AND NOT t.discreet AND NOT t.consumable FROM item_types t
+     WHERE i.id = $1 AND i.owner_id = $2 AND i.active AND t.id = i.type_id RETURNING i.id, i.bookable`, [itemId, userId, bookable]);
+  return item ?? fail('NOT_FOUND', 'This item is not on your list.');
+}
+
 export function removeItem(pool, userId, itemId) {
   return transaction(pool, async (db) => {
     const { rowCount: mine } = await db.query('SELECT 1 FROM items WHERE id = $1 AND owner_id = $2 AND active FOR UPDATE', [itemId, userId]);
     if (!mine) fail('NOT_FOUND', 'This item is not on your list.');
     const { rowCount: busy } = await db.query(
-      `SELECT 1 FROM bookings WHERE item_id = $1 AND status IN ('held', 'out', 'late', 'disputed') LIMIT 1`, [itemId]);
-    if (busy) fail('ITEM_BUSY', 'Someone has booked or borrowed this item. You can remove it after that.');
+      `SELECT 1 FROM bookings b WHERE item_id = $1 AND status IN ('held', 'out', 'late', 'disputed')
+         AND NOT EXISTS (SELECT 1 FROM refusals WHERE booking_id = b.id AND owner_id = $2) LIMIT 1`, [itemId, userId]);
+    if (busy) fail('ITEM_BUSY', 'Someone has booked or borrowed this item. Say "I can\'t" to the booking first, or remove it after the return.');
     await db.query('UPDATE items SET active = false WHERE id = $1', [itemId]);
   });
 }

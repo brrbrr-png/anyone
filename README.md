@@ -51,6 +51,10 @@ A website talks to one Express server, which keeps everything in PostgreSQL. The
 
 Someone who books a type ("any multimeter") gets one unit, but the app can switch it. If that unit is late, the planner looks for another one. If every unit is taken, it looks for a chain: Ravi moves from B to C, so that Asha can move from A to B. It makes at most three moves, never moves someone twice to make room, and never within 30 minutes of their start. All moves are saved in one transaction, and PostgreSQL checks for double bookings before it accepts them. If there is no plan, the app starts a new search at the start time.
 
+### What owners agree to
+
+Marking an item as bookable is a standing yes: neighbours can book it without asking each time, also in quiet mode. Until pickup, the owner can say "I can't". The borrower then keeps the booking while the planner looks for another unit, and that owner never gets the booking again. Saying nothing changes nothing, because the switch already was their yes. Both people get a reminder about 30 minutes before the start.
+
 ## Limits
 
 - It needs enough people in one block to be useful.

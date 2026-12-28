@@ -66,16 +66,22 @@ async function alertsForBooking(pool, event) {
     case 'accepted': return [to(b.borrower_id, `${b.owner} said yes!`, `Pick up "${b.type}" by ${time(b.collect_by)}.`)];
     case 'booked': return [to(b.owner_id, `${b.borrower} booked "${b.type}"`, `From ${time(b.starts)} to ${time(b.ends)}.`)];
     case 'cancelled': return both('Booking cancelled', `"${b.type}" is free again.`);
-    case 'released': return both('Pickup released', `${event.note}. "${b.type}" is no longer reserved.`);
+    case 'released': return both('Pickup released', `${event.note}. "${b.type}" is no longer reserved.${
+      b.ask_id || b.any_unit || b.starts <= event.at ? '' : ' You can book any other one instead.'}`);
     case 'due_soon': return [to(b.borrower_id, `Please return "${b.type}" soon`, `It is due back at ${time(b.ends)}.`)];
     case 'late': return both(`"${b.type}" is late`, 'Please return it, or confirm that it came back.');
-    case 'at_risk': return !b.unit_lost ? [] : [ // the planner may already have found another one
+    case 'at_risk': return b.any_unit || !b.unit_lost ? [] : [ // with any_unit, the planner tells them what it found
       to(b.borrower_id, 'Your booking may be delayed', `"${b.type}" has not come back yet. If it stays out, we will look for another one.`)];
     case 'moved': return b.status !== 'held' ? [] : [
-      to(b.borrower_id, 'Your pickup place changed', `Your "${b.type}" now comes from ${b.owner}, room ${b.room}. The time is the same.`),
+      to(b.borrower_id, 'Your pickup place changed', `Your "${b.type}" now comes from ${b.owner}, room ${b.room}. ${b.starts > event.at ? 'The time is the same.' : `Pick it up by ${time(b.collect_by)}.`}`),
       ...(b.old_owner_id === b.owner_id ? [] : [
-        to(b.owner_id, `${b.borrower} will collect your "${b.type}"`, `From ${time(b.starts)} to ${time(b.ends)}. Another one was not back in time.`),
+        to(b.owner_id, `${b.borrower} will collect your "${b.type}"`, `From ${time(b.starts)} to ${time(b.ends)}. Their first one is not available. If you can't, please tell us in the app.`),
         to(b.old_owner_id, 'A booking moved', `${b.borrower} will use another "${b.type}", so yours is not needed at ${time(b.starts)}.`)])];
+    case 'still_looking': return b.status !== 'held' ? [] : [
+      to(b.borrower_id, 'Your booking needs another owner', `The "${b.type}" you booked is not available, and no other one is free yet. We keep looking until ${time(b.starts)}.`)];
+    case 'starts_soon': return b.status !== 'held' ? [] : [
+      to(b.borrower_id, `"${b.type}" at ${time(b.starts)}`, `Pick it up from ${b.owner}, room ${b.room}.`),
+      to(b.owner_id, `${b.borrower} comes at ${time(b.starts)}`, `For your "${b.type}". If you can't, please tell us in the app now.`)];
     case 'disputed': return both('A problem was reported', `Your block admin will look at "${b.type}".`);
     case 'lost': return both('Problem settled', `"${b.type}" was marked as lost.`);
     default: return [];

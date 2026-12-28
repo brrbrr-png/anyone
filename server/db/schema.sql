@@ -95,6 +95,7 @@ CREATE TABLE bookings (
   status       TEXT NOT NULL DEFAULT 'held' CHECK (status IN
                  ('held', 'out', 'late', 'returned', 'released', 'cancelled', 'disputed', 'lost')),
   wrong_codes  INT NOT NULL DEFAULT 0,
+  start_reminded  BOOLEAN NOT NULL DEFAULT false,  -- both people told that the pickup is close
   reminded     BOOLEAN NOT NULL DEFAULT false,  -- told that the return time is close
   any_unit     BOOLEAN NOT NULL DEFAULT false,  -- they booked a type, so the planner may switch the unit
   moves        INT NOT NULL DEFAULT 0,          -- how often the planner switched it
@@ -109,6 +110,17 @@ CREATE TABLE bookings (
 -- An item can be in only one person's hands, even if they keep it past their time.
 CREATE UNIQUE INDEX one_holder ON bookings (item_id) WHERE status IN ('out', 'late', 'disputed');
 CREATE INDEX bookings_by_borrower ON bookings (borrower_id, status);
+
+-- Owners who said "I can't" to a booking, or didn't answer at pickup. They never get that booking again.
+-- An owner who says nothing beforehand is not in here: marking an item as bookable already was their yes.
+CREATE TABLE refusals (
+  booking_id  INT NOT NULL REFERENCES bookings,
+  owner_id    INT NOT NULL REFERENCES users,
+  PRIMARY KEY (booking_id, owner_id)
+);
+
+-- Set when an ask replaces a booking that fell through, so the owners who refused aren't asked again.
+ALTER TABLE asks ADD COLUMN replaces_booking INT REFERENCES bookings;
 
 CREATE TABLE reports (
   id           INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

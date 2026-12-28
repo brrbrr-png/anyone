@@ -71,6 +71,16 @@ test('booking a type over the web', async () => {
   assert.equal((await call(borrower, 'POST', '/bookings', { typeId: 'x', ...time })).error, 'BAD_INPUT');
 });
 
+test('the owner switches bookings off for one item over the web', async () => {
+  const { borrower, helpers } = await newDemo();
+  const { typeId } = (await call(borrower, 'GET', '/bookable')).list[0];
+  const { id } = await call(helpers[0], 'POST', '/items', { typeId, bookable: true });
+  assert.deepEqual(await call(helpers[0], 'PATCH', `/items/${id}`, { bookable: false }), { status: 200, id, bookable: false });
+  assert.ok(!(await call(borrower, 'GET', '/bookable')).list.some((i) => i.id === id));
+  assert.equal((await call(borrower, 'PATCH', `/items/${id}`, { bookable: true })).status, 404);
+  assert.equal((await call(helpers[0], 'PATCH', `/items/${id}`, {})).status, 400);
+});
+
 test('you must be signed in, and one demo block cannot touch another', async () => {
   for (const [method, path] of [['GET', '/home'], ['POST', '/asks'], ['GET', '/admin'], ['POST', '/push']]) {
     assert.equal((await call(null, method, path)).status, 401);

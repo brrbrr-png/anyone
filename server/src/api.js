@@ -9,7 +9,7 @@ import { sendCode, signIn, signOut, userFromToken } from './auth.js';
 import { bookAhead, cancelBooking, gotItBack, handOver, helperFellThrough, reportProblem, settleBooking } from './bookings.js';
 import { createDemo } from './demo.js';
 import { home } from './home.js';
-import { addItem, bookableItems, itemTypes, myItems, removeItem } from './items.js';
+import { addItem, bookableItems, itemTypes, myItems, removeItem, setBookable } from './items.js';
 import { fail, RuleError } from './rules.js';
 
 // ---------- Checking what was sent ----------
@@ -91,6 +91,7 @@ export function createApi(pool, settings) {
   api.get('/item-types', act(() => itemTypes(pool)));
   api.get('/items', act((req, userId) => myItems(pool, userId)));
   api.post('/items', act((req, userId) => addItem(pool, userId, { typeId: whole(req.body.typeId, 'item'), bookable: yesNo(req.body.bookable ?? false, 'bookable') })));
+  api.patch('/items/:id', act((req, userId) => setBookable(pool, userId, { itemId: id(req), bookable: yesNo(req.body.bookable, 'bookable') })));
   api.delete('/items/:id', act((req, userId) => removeItem(pool, userId, id(req))));
   api.get('/bookable', act((req) => bookableItems(pool, req.user)));
 

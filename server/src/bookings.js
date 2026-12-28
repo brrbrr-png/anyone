@@ -2,15 +2,16 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { openAsk, reopenAsk } from './asks.js';
 import { logEvent, transaction } from './db.js';
-import { takeTurn, usableUnits } from './planner.js';
-import { checkCanBorrow, COLLECT_SECONDS, fail, MAX_UPCOMING, MAX_WRONG_CODES } from './rules.js';
+import { OWNER_OUT, refuse, takeTurn, usableUnits } from './planner.js';
+import { checkCanBorrow, COLLECT_SECONDS, fail, MAX_UPCOMING, MAX_WRONG_CODES, START_REMIND_MINUTES } from './rules.js';
 
 // Lock first, read second. If we did both at once and the planner switched the unit while we waited,
 // PostgreSQL would still look for the old item and find nothing.
 export async function lockBooking(db, bookingId) {
   await db.query('SELECT 1 FROM bookings WHERE id = $1 FOR UPDATE', [bookingId]);
   const { rows: [booking] } = await db.query(
-    `SELECT b.*, lower(b.during) AS starts, upper(b.during) AS ends, now() AS now, i.owner_id, i.type_id, t.consumable
+    `SELECT b.*, lower(b.during) AS starts, upper(b.during) AS ends, now() AS now, i.owner_id, i.type_id, t.consumable,
+            ${OWNER_OUT} AS owner_out
      FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
      WHERE b.id = $1`, [bookingId]);
   return booking ?? fail('NOT_FOUND', 'This booking does not exist.');
@@ -52,16 +53,16 @@ export async function bookAhead(pool, userId, { itemId, typeId, from, to }) {
              OR (b.status = 'out' AND upper(b.during) < now()))) AS not_back
          FROM items i JOIN item_types t ON t.id = i.type_id JOIN users o ON o.id = i.owner_id JOIN blocks bl ON bl.id = o.block_id
          WHERE i.id = $1 AND i.active AND i.bookable AND NOT t.discreet AND NOT t.consumable
-           AND o.block_id = $2 AND NOT o.blocked`, [itemId, user.block_id]);
+           AND o.block_id = $2 AND NOT o.blocked FOR SHARE OF i`, [itemId, user.block_id]);
       if (!item) fail('NOT_BOOKABLE', 'This item cannot be booked ahead.');
       if (item.owner_id === userId) fail('YOUR_OWN', 'This one is already yours.');
       if (item.not_back) fail('NOT_BACK', 'This item has not come back yet, so it cannot be booked.');
 
       if (!typeId) await takeTurn(db, user.block_id, item.type_id);
       const { rows: [booking] } = await db.query(
-        `INSERT INTO bookings (item_id, borrower_id, during, collect_by, any_unit)
-         VALUES ($1, $2, tstzrange($3, $4), $3::timestamptz + make_interval(secs => $5), $6) RETURNING id`,
-        [itemId, userId, start, end, COLLECT_SECONDS / item.speedup, Boolean(typeId)]);
+        `INSERT INTO bookings (item_id, borrower_id, during, collect_by, any_unit, start_reminded)
+         VALUES ($1, $2, tstzrange($3, $4), $3::timestamptz + make_interval(secs => $5), $6, $3 <= now() + make_interval(mins => $7)) RETURNING id`,
+        [itemId, userId, start, end, COLLECT_SECONDS / item.speedup, Boolean(typeId), START_REMIND_MINUTES]);
       await logEvent(db, { booking: booking.id, actor: userId, what: 'booked' });
       return { bookingId: booking.id };
     });
@@ -113,6 +114,7 @@ export function cancelBooking(pool, { bookingId, userId }) {
 
 // The owner can't do it after all, or the borrower says they aren't answering.
 // Either way the borrower did nothing wrong, so the app looks for someone else.
+// If they booked a type, they keep the booking while the planner looks for another unit.
 export function helperFellThrough(pool, { bookingId, userId }) {
   return transaction(pool, async (db) => {
     const booking = await lockBooking(db, bookingId);
@@ -120,7 +122,9 @@ export function helperFellThrough(pool, { bookingId, userId }) {
     if (!isOwner && booking.borrower_id !== userId) fail('NOT_YOURS', 'This is not your booking.');
     if (booking.status !== 'held') fail('TOO_LATE', 'The item has already been picked up or released.');
     if (!isOwner && booking.now < booking.starts) fail('TOO_EARLY', 'Your booking has not started yet.');
-    await release(db, booking, { actor: userId, note: isOwner ? 'The owner backed out' : 'The owner did not answer' });
+    const why = { actor: userId, note: isOwner ? 'The owner backed out' : 'The owner did not answer' };
+    const isNew = booking.ask_id || await refuse(db, booking, why);
+    if (isNew && !booking.any_unit) await release(db, booking, why);
   });
 }
 
@@ -134,7 +138,7 @@ export async function release(db, booking, why) {
 async function findAnother(db, booking) {
   const minutes = Math.floor((booking.ends - booking.now) / 60_000);
   if (booking.starts <= booking.now && minutes >= 5)
-    await openAsk(db, booking.borrower_id, { typeId: booking.type_id, minutes });
+    await openAsk(db, booking.borrower_id, { typeId: booking.type_id, minutes, replaces: booking.id });
 }
 
 // ---------- Pickup and return ----------
@@ -161,7 +165,7 @@ export async function handOver(pool, secret, { bookingId, userId, code }) {
     return await transaction(pool, async (db) => {
       const booking = await lockBooking(db, bookingId);
       if (booking.owner_id !== userId) fail('NOT_YOURS', 'Only the owner can hand this over.');
-      if (booking.status !== 'held' || booking.now < booking.starts || booking.now > booking.collect_by)
+      if (booking.status !== 'held' || booking.owner_out || booking.now < booking.starts || booking.now > booking.collect_by)
         fail('CANNOT_HAND_OVER', 'This item is not waiting to be picked up.');
 
       const typed = Buffer.from(String(code)), expected = Buffer.from(codeFor(secret, bookingId));
@@ -226,9 +230,9 @@ export async function markLate(db, bookingId) {
   if (next.length) await logEvent(db, { booking: next[0].id, what: 'at_risk', note: 'The item is late coming back' });
 }
 
-// Their booking has started, but the last borrower still has the item.
+// Their booking has started, but the item isn't there and the planner found no other unit.
 export async function rescue(db, bookingId) {
-  await release(db, await lockBooking(db, bookingId), { note: 'The item was not back in time' });
+  await release(db, await lockBooking(db, bookingId), { note: 'No other one was free in time' });
 }
 
 // Nobody recorded a pickup. The app can't tell whose fault that was, so it frees the item and blames nobody.
@@ -240,4 +244,9 @@ export async function remind(db, bookingId) {
   const booking = await lockBooking(db, bookingId);
   await db.query('UPDATE bookings SET reminded = true WHERE id = $1', [bookingId]);
   await logEvent(db, { booking: booking.id, what: 'due_soon' });
+}
+
+export async function remindStart(db, bookingId) {
+  await db.query('UPDATE bookings SET start_reminded = true WHERE id = $1', [bookingId]);
+  await logEvent(db, { booking: bookingId, what: 'starts_soon' });
 }

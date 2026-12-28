@@ -47,7 +47,7 @@ function fewestMovesTheSlowWay({ target, units, bookings }) {
     }
     const b = bookings[i];
     if (b.id !== target) assign(i + 1, [...at, b.unit]);
-    if (b.canMove) for (const u of units) if (u.id !== b.unit && u.owner !== b.borrower) assign(i + 1, [...at, u.id]);
+    if (b.canMove) for (const u of units) if (u.id !== b.unit && u.owner !== b.borrower && !b.refused?.includes(u.owner)) assign(i + 1, [...at, u.id]);
   })(0, []);
   return best <= 3 ? best : null;
 }
@@ -58,10 +58,12 @@ test('500 random cases: agrees with trying every possible plan', () => {
   const seen = {};
   for (let round = 0; round < 500; round++) {
     const units = [B, C, D, 5].slice(0, 2 + random(3)).map((id) => ({ id, owner: 1 + random(12) }));
-    const bookings = [booking(1, A, 10, 12 + random(3))];
+    // Sometimes the unit itself is fine for others, and only its owner said no to booking 1.
+    if (random(2)) units.push({ id: A, owner: 50 });
+    const bookings = [booking(1, A, 10, 12 + random(3), { refused: [50, 1 + random(12)] })];
     for (let id = 2; id <= 9; id++) {
       const from = 8 + random(6);
-      const next = booking(id, units[random(units.length)].id, from, from + 1 + random(3), { canMove: random(6) > 0 });
+      const next = booking(id, units[random(units.length)].id, from, from + 1 + random(3), { canMove: random(6) > 0, refused: random(3) ? [] : [1 + random(12)] });
       if (!bookings.some((b) => b.unit === next.unit && b.from < next.to && next.from < b.to)) bookings.push(next);
     }
     const input = { target: 1, units, bookings };

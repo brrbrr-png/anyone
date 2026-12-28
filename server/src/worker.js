@@ -1,10 +1,10 @@
 // Moves things along when nobody taps anything. Every deadline is stored in the database,
 // so nothing is lost if the server restarts.
 import { nextRound } from './asks.js';
-import { markLate, releaseMissed, remind, rescue } from './bookings.js';
+import { markLate, releaseMissed, remind, remindStart, rescue } from './bookings.js';
 import { transaction } from './db.js';
 import { repairDue, UNIT_LOST } from './planner.js';
-import { REMIND_MINUTES } from './rules.js';
+import { REMIND_MINUTES, START_REMIND_MINUTES } from './rules.js';
 
 // The order matters: a late item is found first, then the planner looks for another unit, and only if there is
 // none by the start time is the next person rescued with a new search.
@@ -15,6 +15,9 @@ const JOBS = [
     due: `SELECT id FROM bookings b WHERE status = 'held' AND lower(during) <= now() AND ${UNIT_LOST}` },
   { name: 'missed', run: releaseMissed,
     due: `SELECT id FROM bookings WHERE status = 'held' AND collect_by < now()` },
+  { name: 'starting', run: remindStart,
+    due: `SELECT id FROM bookings b WHERE status = 'held' AND ask_id IS NULL AND NOT start_reminded AND lower(during) > now()
+            AND lower(during) <= now() + interval '${START_REMIND_MINUTES} minutes' AND NOT ${UNIT_LOST}` },
   { name: 'reminders', run: remind,
     due: `SELECT id FROM bookings WHERE status = 'out' AND NOT reminded AND upper(during) < now() + interval '${REMIND_MINUTES} minutes'` },
   { name: 'rounds', run: nextRound,
