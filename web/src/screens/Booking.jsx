@@ -1,0 +1,149 @@
+// One loan, from the yes to the return. The borrower and the owner each see their own side.
+import { useState } from 'react';
+import { driveBus, route } from '../art/route.js';
+import { Scene } from '../art/Scene.jsx';
+import { placeText, readPlace } from '../catalog.js';
+import { useAction, useData } from '../data.jsx';
+import { day, lower, span, thePlace, time } from '../format.js';
+import { go } from '../router.js';
+import { Facts, Field, Go, ItemStage, Page, PlaceFields, Problem, Quote, SureButton, TextButton, usePlaceMap } from '../ui.jsx';
+
+export function Booking({ id }) {
+  const { borrowing, lending, past } = useData().home, find = (list) => list.find((b) => b.id === id);
+  if (find(borrowing)) return <Borrowing b={find(borrowing)} />;
+  if (find(lending)) return <Lending key={find(lending).status} b={find(lending)} />;
+  if (find(past)) return <Past b={find(past)} />;
+  return <Page id="missing" back="/activity" title="This booking is closed" lead="It was cancelled, or it moved to another person. Your open bookings are in Activity.">
+    <div className="end"><Go onClick={() => go('/activity')}>Open Activity</Go></div></Page>;
+}
+
+// Actions on one booking: do("confirm", { place }).
+function useBooking(b) {
+  const { act } = useData(), action = useAction();
+  return { ...action, does: (what, body, then) => action.run(async () => { const answer = await act('POST', `/bookings/${b.id}/${what}`, body ?? {}); then?.(answer); return answer; }) };
+}
+
+const meet = (b) => (b.place ? thePlace(b.place) : b.room ? `room ${b.room}` : '');
+const SOON = 15 * 60_000; // the same as the reminder on the server
+const report = (b) => <TextButton onClick={() => go(`/report/${b.personId}/${encodeURIComponent(b.person)}`)}>Report {b.person}</TextButton>;
+
+// The bus stops at each step. It moves only when the step changes.
+function Route({ b, at }) {
+  const stops = at === 4 ? [`${b.person} said yes`, 'Pick it up', 'Use it', 'Give it back', 'Done'].map((name) => [name, '']) : [[`${b.person} said yes`, ''], ['Pick it up', `By ${time(b.collectBy ?? b.ends)}`], ['Use it', `Until ${time(b.ends)}`], ['Give it back', b.place ?? ''], ['Done', '']];
+  return <Scene scene={`${b.id}-${at}`} className="stage route" html={route(stops, at)} play={(el) => driveBus(el, Math.max(0, at - 1), at)} />;
+}
+
+function Borrowing({ b }) {
+  const { does, busy, problem } = useBooking(b), item = b.model || b.item;
+  const cancel = <SureButton disabled={busy} sure="Yes, cancel it" onSure={() => does('cancel', null, () => go('/activity'))}>{b.started ? 'I don’t need it any more' : 'Cancel this booking'}</SureButton>;
+  const note = b.itemNote && <div><p className="empty">{b.person}’s description:</p><Quote>{b.itemNote}</Quote></div>;
+
+  if (b.status === 'held' && (!b.started || !b.confirmed || b.looking)) return (
+    <Page id="booked" back="/activity" stage={<ItemStage item={b.item} />}
+      title={b.looking ? 'We are looking for another one' : !b.confirmed ? `We asked ${b.person}` : `${b.person} said yes`}
+      lead={b.looking ? 'The first one is not available. Your booking stays, and we ask you before anything changes.'
+        : !b.confirmed ? `If ${b.person} says no, or does not answer by ${time(b.answerBy)}, we tell you.`
+          : b.unsure ? `${b.person} did not answer our last question, so this is not certain. Your booking stays.` : 'Your code appears here when it starts.'}>
+      <Facts rows={[['Item', item], [day(b.starts), span(b.starts, b.ends).replace(/^\w+, .*?, (?=\d)|^Tomorrow, /, '')], ['Meet at', b.place]]} />
+      <Quote>{b.note}</Quote>{b.confirmed && !b.looking && note}
+      <div className="end"><Problem error={problem} />{cancel}</div>
+    </Page>
+  );
+  if (b.status === 'held') return (
+    <Page id="trip" back="/activity" tab="/activity" stage={<Route b={b} at={1} />} title={`Meet ${b.person}${meet(b) && ` at ${meet(b)}`}`} lead={`${item}. Pick it up by ${time(b.collectBy)}.`}>
+      <div className="code"><span>Tell {b.person} this code when you have the item</span><strong>{b.code}</strong></div>
+      {note}
+      <div className="end"><Problem error={problem} />
+        <SureButton disabled={busy} sure="Yes, ask someone else" onSure={() => does('fell-through', null, () => go('/request'))}>{b.person} isn’t there</SureButton>
+        {cancel}{report(b)}</div>
+    </Page>
+  );
+  if (b.status === 'disputed') return (
+    <Page id="trip" back="/activity" stage={<ItemStage item={b.item} />} title="An admin looks at the problem" lead={`This is about ${b.person}’s ${lower(b.item)}. You can borrow again when the problem is settled.`} />
+  );
+  const late = b.status === 'late', near = late || new Date(b.ends) - Date.now() < SOON;
+  return (
+    <Page id="trip" back="/activity" tab="/activity" stage={<Route b={b} at={near || b.saysReturned ? 3 : 2} />}
+      title={b.saysReturned ? `Waiting for ${b.person}` : late ? 'Please give it back now' : near ? `Give it back by ${time(b.ends)}` : `It’s yours until ${time(b.ends)}`}
+      lead={b.saysReturned ? `${b.person} must confirm that the item is back. Without an answer, we close the loan after 24 hours. You can borrow again now.`
+        : `${near ? `Meet ${b.person}${meet(b) && ` at ${meet(b)}`}. ${b.person} confirms it in the app.` : 'We remind you 15 minutes before.'}${late ? ' You can borrow again after that.' : ''}`}>
+      {note}
+      <div className="end"><Problem error={problem} />
+        {!b.saysReturned && <SureButton className={near ? 'go' : 'plain'} disabled={busy} sure="Yes, I returned it" onSure={() => does('says-returned')}>I returned it</SureButton>}
+        <Go plain onClick={() => go(`/problem/${b.id}`)}>Report a problem</Go></div>
+    </Page>
+  );
+}
+
+function Lending({ b }) {
+  const { does, busy, problem } = useBooking(b), item = b.model || b.item, stage = <ItemStage item={b.item} />;
+  const cannot = (text) => <SureButton disabled={busy} sure="Yes, I can’t lend it" onSure={() => does('fell-through', null, () => go('/activity'))}>{text}</SureButton>;
+  const facts = <Facts rows={[['Item', item], ['When', span(b.starts, b.ends)], ['Meet at', b.place]]} />;
+
+  if (b.status === 'held' && !b.confirmed) return <Answer b={b} does={does} busy={busy} problem={problem} cannot={cannot} />;
+  if (b.status === 'held' && !b.started) return (
+    <Page id="lending" back="/activity" stage={stage} title={b.stillOk ? 'Is this still OK?' : `${b.person} comes ${lower(time(b.starts))}`}
+      lead={b.stillOk ? `${b.person} comes for your ${lower(b.item)} soon.` : 'You will type a code when you hand it over.'}>
+      {facts}<Quote>{b.note}</Quote>
+      <div className="end"><Problem error={problem} />{b.stillOk && <Go disabled={busy} onClick={() => does('confirm')}>Yes, still OK</Go>}{cannot('I can’t lend it')}</div>
+    </Page>
+  );
+  if (b.status === 'held') return <HandOver b={b} does={does} busy={busy} problem={problem} stage={stage} cannot={cannot} />;
+  if (b.status === 'disputed') return <Page id="lending" back="/activity" stage={stage} title="An admin looks at the problem" lead={`This is about your ${lower(b.item)}, which ${b.person} borrowed.`} />;
+
+  const late = b.status === 'late';
+  return (
+    <Page id="lending" back="/activity" tab="/activity" stage={stage}
+      title={b.saysReturned ? `Do you have your ${lower(b.item)}?` : late ? `Your ${lower(b.item)} is late` : `${b.person} has your ${lower(b.item)}`}
+      lead={b.saysReturned ? `${b.person} says that they returned it.` : `It comes back${meet(b) && ` to ${meet(b)}`}, by ${time(b.ends)}.${late ? ` We reminded ${b.person}.` : ''}`}>
+      <div className="end"><Problem error={problem} />
+        <Go disabled={busy} onClick={() => does('returned')}>I got it back</Go>
+        <Go plain onClick={() => go(`/problem/${b.id}`)}>{b.saysReturned ? 'No, I don’t have it' : 'Report a problem'}</Go></div>
+    </Page>
+  );
+}
+
+// Someone wants to book my item for later. I say yes to the time, and to the place or another one.
+function Answer({ b, does, busy, problem, cannot }) {
+  const [place, setPlace] = useState(() => readPlace(b.place)), { map, choose } = usePlaceMap(place, setPlace);
+  return (
+    <Page id="answer" back="/alerts" stage={map} title={`Can you lend your ${lower(b.item)} to ${b.person}?`} lead={`${span(b.starts, b.ends)}. Please answer by ${time(b.answerBy)}.`}>
+      <Facts rows={[['Item', b.model], ['They asked for', b.place]]} /><Quote>{b.note}</Quote>
+      <PlaceFields place={place} onChange={setPlace} choose={choose} />
+      <div className="end"><Problem error={problem} /><Go disabled={busy} onClick={() => does('confirm', { place: placeText(place) })}>Yes, I can lend it</Go>{cannot('I can’t')}</div>
+    </Page>
+  );
+}
+
+function HandOver({ b, does, busy, problem, stage, cannot }) {
+  const [code, setCode] = useState(''), [wrong, setWrong] = useState('');
+  const submit = async (event) => {
+    event.preventDefault();
+    const answer = await does('hand-over', { code });
+    if (answer?.handedOver === false) {
+      setCode('');
+      setWrong(`That code is not correct. Ask ${b.person} to read it again. You have ${answer.attemptsLeft} ${answer.attemptsLeft === 1 ? 'try' : 'tries'} left.`);
+    }
+  };
+  return (
+    <Page id="hand" back="/activity" stage={stage} title={`${b.person} is coming to you`} lead={`${b.place ? `${b.place}, by` : 'By'} ${time(b.collectBy)}. Give the item first, and then type the code.`}>
+      <Quote>{b.note}</Quote>
+      <form className="form" onSubmit={submit}>
+        <Field label={`Ask ${b.person} for the code`} className="digits" inputMode="numeric" autoComplete="off" pattern="[0-9]{4}" title="The 4 digits" required
+          value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, '').slice(0, 4)); setWrong(''); }} problem={wrong || problem?.message} />
+        <button className="go" disabled={busy || code.length < 4}>Hand it over</button>
+      </form>
+      <div className="end">{cannot('I can’t lend it now')}{report(b)}</div>
+    </Page>
+  );
+}
+
+function Past({ b }) {
+  if (b.status === 'lost') return <Page id="past" back="/activity" title={`${b.item}: lost`} lead={`An admin marked it as lost.${b.lent ? '' : ' Talk to an admin before you borrow again.'}`} />;
+  return (
+    <Page id="trip" back="/activity" tab="/activity" stage={b.lent ? <ItemStage item={b.item} /> : <Route b={b} at={4} />}
+      title={b.lent ? 'You have it back' : `Done. ${b.person} has it back.`} lead={b.lent ? `Thank you for lending your ${lower(b.item)} to ${b.person}.` : 'Thank you for bringing it back.'}>
+      <div className="end"><Go onClick={() => go('/')}>Borrow something</Go>{report(b)}</div>
+    </Page>
+  );
+}
