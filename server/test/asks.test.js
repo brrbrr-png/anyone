@@ -44,12 +44,13 @@ test('one calculator cannot be promised to two people at once', async () => {
   assert.equal(results.find((r) => r.status === 'rejected').reason.code, 'ITEM_BUSY');
 });
 
-test('only people who were asked can accept', async () => {
+test('a person whom we did not ask can only make an offer, never book', async () => {
   const b = await makeBlock(pool);
   const ask = await askFor(b);
   const stranger = await b.addUser('stranger');
   await b.addItem(stranger);
-  await assert.rejects(acceptAsk(pool, { askId: ask.id, userId: stranger.id }), code('NOT_ASKED'));
+  assert.deepEqual(await acceptAsk(pool, { askId: ask.id, userId: stranger.id }), { accepted: false, offered: true });
+  assert.equal((await row(pool, 'asks', ask.id)).status, 'open');
 });
 
 test('one request at a time, even when tapped 10 times at once', async () => {
@@ -82,12 +83,18 @@ test('private items are asked only of people who opted in', async () => {
   assert.deepEqual((await askFor(b)).asked, [b.owners[1].id]);
 });
 
-test('says so straight away when nobody has one', async () => {
+test('nobody has one: the request waits, and asks someone who lists the item later', async () => {
   const b = await makeBlock(pool, { helpers: 0 });
-  assert.equal((await askFor(b)).status, 'expired');
+  const ask = await askFor(b);
+  assert.deepEqual([ask.status, ask.asked], ['open', []]);
+  const late = await b.addUser('late');
+  await b.addItem(late);
+  await ageAsk(pool, ask.id, 901);
+  await tick(pool);
+  assert.deepEqual(await pingsOf(pool, ask.id), { [late.id]: 'waiting' });
 });
 
-test('no answer in 2 minutes: the next group is asked, then it stops', async () => {
+test('no answer in 2 minutes: the next group is asked, then the request waits quietly', async () => {
   const b = await makeBlock(pool, { helpers: 7 });
   const ask = await askFor(b);
   await tick(pool);
@@ -97,8 +104,9 @@ test('no answer in 2 minutes: the next group is asked, then it stops', async () 
   assert.equal(Object.keys(await pingsOf(pool, ask.id)).length, 7);
   await ageAsk(pool, ask.id, 121);
   await tick(pool);
-  assert.equal((await row(pool, 'asks', ask.id)).status, 'expired');
-  assert.ok(Object.values(await pingsOf(pool, ask.id)).every((s) => s === 'ignored'));
+  const quiet = await row(pool, 'asks', ask.id);
+  assert.deepEqual([quiet.status, quiet.quiet_since !== null], ['open', true]);
+  assert.ok(Object.values(await pingsOf(pool, ask.id)).every((s) => s === 'waiting'), 'they can still say yes');
 });
 
 test('the demo block runs its timers faster', async () => {
