@@ -2,7 +2,7 @@
 
 This file describes the app **as it is now**: each feature, each rule, each special case, and the reason for each decision.
 
-- Last update: 29 December 2026. All 209 server tests pass. One of them, about two transactions that wait for each other, sometimes fails because it counts the tries too strictly. An independent review of all rules is done, and the most important problems are fixed. The other problems are **not solved yet**: see parts 2 and 3 of `TODO.md`.
+- Last update: 29 December 2026. All 209 server tests pass. An independent review of all rules is done, and the most important problems are fixed. The other problems are **not solved yet**: see parts 2 and 3 of `TODO.md`.
 - What comes next is in `TODO.md`. When a part is finished, it moves from there to this file.
 - The short version, with the setup, is `README.md`.
 
@@ -58,7 +58,7 @@ They can change both places later in Account.
 | Old code | It ends after 10 minutes, and it works one time |
 | The email does not go out | The student can try again at once |
 | Stolen database | It has no readable codes or sign-in keys, only fingerprints of them |
-| Admins | Their emails are in the server settings. Nobody can make themselves an admin |
+| Admins | Their emails are in the server settings (`ADMIN_EMAILS`) before they join, because the app looks at this list only when a new account is made. Nobody can make themselves an admin |
 
 **Why we ask where they spend their time:** it is a hint about where a person can be, so the app knows who to ask first. Before, we asked for the usual meeting place. That tells us where they meet, not where they are.
 **Why 3 places maximum:** a person who chooses all of them tells us nothing.
@@ -363,6 +363,7 @@ There are two ways to learn about something: an alert on the phone (also when th
 - The reporter does not learn who wrote a request.
 - After a report, the app never matches these two people again: not in a request, an offer, a booking for later, or a plan. This stays when an admin closes the report. A loan that they already have goes on.
 - An admin cannot decide their own loan, a report that they wrote or that is about them, or their own block. Another admin must do it, so a campus needs two admins.
+- An admin who is reported sees only "Someone reported you", without the name and the words. The other admins see everything.
 - An admin sees only their own campus: the reports, the active loans with their full history, the people who cannot borrow, the suggested items, and the hostels.
 
 | Action of the admin | Result |
@@ -413,7 +414,7 @@ There are two ways to learn about something: an alert on the phone (also when th
 | Live updates | PostgreSQL `LISTEN/NOTIFY` and a stream to the phone | No second system |
 | No Kafka and no Redis | | PostgreSQL saves the change and its job together. One more system is one more thing that can fail |
 
-**Two people at the same moment.** Each change locks the row of the request or booking first. The second person waits, and then sees the true state. For bookings, the database has a rule: one item cannot have two active bookings that overlap. So a mistake in our code cannot make a double booking.
+**Two people at the same moment.** Each change locks the row of the request or booking first. The second person waits, and then sees the true state. For bookings, the database has a rule: one item cannot have two active bookings that overlap. So a mistake in our code cannot make a double booking. If two changes block each other, PostgreSQL stops one or both, and each one tries again after a short random time, so they rarely block each other again.
 
 **Timers.** Each time limit is in the database. A worker looks each second for things that are due. A restart loses nothing.
 
