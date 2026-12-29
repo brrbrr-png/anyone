@@ -5,9 +5,12 @@ const NAMES = ['Asha', 'Ravi', 'Meera', 'Kabir', 'Divya', 'Arjun', 'Fatima', 'Ro
 
 // [name, share of students who own one, discreet, consumable]
 const TYPES = [
-  ['Scientific calculator', 0.35], ['Laptop charger', 0.25], ['Type-C charger', 0.45], ['Lab coat', 0.30],
-  ['Drafter', 0.15], ['Multimeter', 0.05], ['Projector', 0], ['HDMI cable', 0.10],
-  ['Umbrella', 0.30], ['Extension board', 0.20], ['Iron', 0.12], ['Sanitary pad', 0.25, true, true],
+  // Illustrative ownership shares for demo data, not measured student ownership rates.
+  ['Scientific calculator', 0.35],
+  ['Screwdriver set', 0.18], ['Formal shoes', 0.12], ['Blazer', 0.10],
+  ['Weighing scale', 0.16], ['Iron', 0.12], ['Steamer', 0.08],
+  ['HDMI cable', 0.10], ['Laptop charger', 0.25], ['Type-C charger', 0.45],
+  ['Extension board', 0.20], ['Multimeter', 0.05], ['Projector', 0],
 ];
 
 // Not every calculator will do, so some items have different models. The others have none.
@@ -57,7 +60,7 @@ export function createSampleBlock(pool, { name = 'Sample Block', students = 120,
       [items.map((i) => i.type), items.map((i) => i.owner), items.map((i) => i.club), items.map((i) => i.bookable),
         items.map((i) => pick(MODELS[types.find((t) => t.id === i.type).name] ?? ['']))]);
 
-    await addPastAnswers(db, users, typeId('Scientific calculator'));
+    await addPastAnswers(db, users, typeId('Iron'));
     return { block, users, types };
   });
 }
