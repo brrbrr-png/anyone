@@ -3,14 +3,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { GROUPS } from './catalog.js';
 import { DataProvider, useData } from './data.jsx';
 import { go, usePath } from './router.js';
-import { Account, ItemProblem, PersonReport, RequestReport, UsualPlace } from './screens/Account.jsx';
+import { Account, ItemProblem, PersonReport, RequestReport, Spots } from './screens/Account.jsx';
 import { Activity } from './screens/Activity.jsx';
 import { Admin } from './screens/Admin.jsx';
 import { Booking } from './screens/Booking.jsx';
 import { AskFlow, Group, Home } from './screens/Borrow.jsx';
 import Demo from './screens/Demo.jsx';
-import { ItemForm, Items } from './screens/Items.jsx';
-import { Alerts, Help } from './screens/Lend.jsx';
+import { ItemForm, Items, Suggest } from './screens/Items.jsx';
+import { Alerts, Help, OpenRequests } from './screens/Lend.jsx';
 import { Found, Request } from './screens/Request.jsx';
 import SignIn from './screens/SignIn.jsx';
 import { celebrated, savedToken } from './storage.js';
@@ -27,9 +27,9 @@ export default function App() {
 }
 
 // An alert opens /open/ask-12 or /open/booking-5. What that shows depends on who I am, and on what happened since.
-function placeOf(tag, { incoming, plans }) {
+function placeOf(tag, { ask, plans }) {
   const [kind, id] = tag.split('-');
-  if (kind === 'ask') return incoming.some((a) => a.id === +id) ? `/help/${id}` : '/request';
+  if (kind === 'ask') return ask?.id === +id ? '/request' : `/help/${id}`;
   if (kind === 'booking') return plans.some((p) => p.bookingId === +id) ? '/alerts' : `/booking/${id}`;
   return '/';
 }
@@ -53,12 +53,14 @@ function Screens({ path }) {
     case 'group': if (GROUPS[a]) return <Group id={a} />; break;
     case 'ask': return <AskFlow key={a} typeId={+a} step={b} />;
     case 'request': return <Request />;
-    case 'booking': return <Booking key={a} id={+a} />;
+    case 'booking': return <Booking key={a} id={+a} step={b} />;
     case 'alerts': return <Alerts />;
-    case 'help': return <Help key={a} id={+a} />;
+    case 'needs': return <OpenRequests />;
+    case 'help': return <Help key={a} id={+a} start={b} />;
     case 'activity': return <Activity />;
-    case 'items': return a ? <ItemForm key={a} id={a === 'new' ? null : +a} /> : <Items />;
-    case 'account': return a === 'place' ? <UsualPlace /> : <Account />;
+    case 'items': return a === 'suggest' ? <Suggest lend /> : a ? <ItemForm key={a + b} id={a === 'new' ? null : +a} typeId={+b} /> : <Items />;
+    case 'suggest': return <Suggest />;
+    case 'account': return a === 'spots' ? <Spots /> : <Account />;
     case 'problem': return <ItemProblem id={+a} />;
     case 'report': return <PersonReport id={+a} name={decodeURIComponent(b)} />;
     case 'report-request': return <RequestReport id={+a} />;

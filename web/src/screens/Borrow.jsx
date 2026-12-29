@@ -3,20 +3,21 @@ import { useEffect, useState } from 'react';
 import { BUS } from '../art/route.js';
 import { Drawing, Icon, Scene } from '../art/Scene.jsx';
 import { actor, handover } from '../art/scenes.js';
-import { GROUPS, placeText, POPULAR, readPlace } from '../catalog.js';
+import { firstPlace, GROUPS, placeId, placeText, POPULAR } from '../catalog.js';
 import { useAction, useData } from '../data.jsx';
-import { day, lower, people, span, time } from '../format.js';
+import { askWords, day, lower, span, time } from '../format.js';
 import { go } from '../router.js';
-import { Choices, Field, Go, ItemStage, NoteField, Page, PlaceFields, Problem, Row, Sticker, usePlaceMap } from '../ui.jsx';
+import { OpenRow } from './Lend.jsx';
+import { AreaField, Choices, Field, Go, ItemStage, NoteField, Page, PlaceFields, Problem, Row, Sticker, usePlaceMap } from '../ui.jsx';
 
-const ItemRow = ({ type }) => <Row to={`/ask/${type.id}`} title={type.name} note={type.models.length ? 'Choose a model' : ''}
+const ItemRow = ({ type }) => <Row to={`/ask/${type.id}`} title={type.name}
   picture={<Sticker item={type.name} color={GROUPS[type.group]?.color} />} />;
 
 // What is going on right now, so nobody has to search for it.
 function Current({ home }) {
   const next = home.borrowing.find((b) => b.started && !b.saysReturned);
-  const words = home.ask?.status === 'open' ? ['/request', home.ask.item, `We asked ${people(home.ask.asked)}`]
-    : next && [`/booking/${next.id}`, next.item, { held: `Meet ${next.person} by ${time(next.collectBy)}`, out: `Yours until ${time(next.ends)}`, late: 'Late. Please give it back', disputed: 'An admin looks at the problem' }[next.status]];
+  const words = home.ask?.status === 'open' ? ['/request', home.ask.item, askWords(home.ask)]
+    : next && [`/booking/${next.id}`, next.item, { held: next.handoverAsked ? 'Did you meet? Please open this' : `Meet ${next.person} by ${time(next.collectBy)}`, out: `Yours until ${time(next.ends)}`, late: 'Late. Please give it back', disputed: 'An admin looks at the problem' }[next.status]];
   if (!words) return null;
   return (
     <button type="button" className="trip" onClick={() => go(words[0])}>
@@ -27,7 +28,8 @@ function Current({ home }) {
 }
 
 export function Home() {
-  const { home, types } = useData(), [word, setWord] = useState('');
+  const { home, types, loadTypes } = useData(), [word, setWord] = useState('');
+  useEffect(loadTypes, [loadTypes]);
   const wanted = word.trim().toLowerCase();
   const found = wanted && types?.filter((t) => t.name.toLowerCase().includes(wanted) || GROUPS[t.group]?.name.toLowerCase().includes(wanted));
   return (
@@ -37,11 +39,13 @@ export function Home() {
           <input type="search" aria-label="Search items" placeholder="Search all items" autoComplete="off" value={word} onChange={(e) => setWord(e.target.value)} />
         </label>
         <Current home={home} />
+        {home.openRequests > 0 && <OpenRow n={home.openRequests} />}
       </>}>
       <div id="found">
         {!types ? <p className="empty" role="status">Loading the items…</p> : found ? <>
           {found.map((type) => <ItemRow key={type.id} type={type} />)}
           <p className="empty" role="status">{found.length ? '' : 'No item has this name. Try a shorter word, or look in a group.'}</p>
+          {!found.length && <Row to="/suggest" title="Ask for a new item in the list" note="An admin adds it" />}
         </> : <>
           <div className="groups">
             {Object.entries(GROUPS).map(([id, group]) => (
@@ -78,7 +82,7 @@ const startsOn = (days) => Array.from({ length: 48 }, (_, i) => startOfDay(days)
 // Two steps: what and when, and then where. Both are here, so nothing is lost when someone goes back.
 export function AskFlow({ typeId, step }) {
   const { home, types } = useData(), type = types?.find((t) => t.id === typeId);
-  const [form, setForm] = useState(() => ({ model: null, note: '', when: 'now', minutes: null, day: startsOn(0).length > 2 ? 0 : 1, from: null, hours: 2, place: readPlace(home.me.place) }));
+  const [form, setForm] = useState(() => ({ model: null, note: '', when: 'now', minutes: null, day: startsOn(0).length > 2 ? 0 : 1, from: null, hours: 2, place: firstPlace(placeId(home.me.spots[0] ?? '')), areaId: null }));
   const change = (part) => setForm((old) => ({ ...old, ...part }));
   useEffect(() => { if (step === 'place' && form.when === 'now' && !form.minutes && !type?.consumable) go(`/ask/${typeId}`, { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!types) return null;
@@ -96,7 +100,8 @@ function What({ type, form, change, starts }) {
   function next(event) {
     event.preventDefault();
     const bad = {
-      model: type.models.length > 0 && !form.model && 'Choose a model, or "Any one".',
+      // A model or a few words is enough: the model that someone needs may not be on our list.
+      model: type.models.length > 0 && !form.model && !form.note.trim() && 'Choose one, or write what you need in the description.',
       note: form.model === OTHER && !form.note.trim() && 'Write which one you need.',
       minutes: !later && !form.minutes && !type.consumable && 'Choose how long you need it.',
     };
@@ -108,7 +113,8 @@ function What({ type, form, change, starts }) {
 
   return (
     <Page id="ask" back="/" title={type.name} stage={<ItemStage item={type.name} />}
-      lead={type.discreet ? 'This is private. We ask only people who offered to help with this. They see your name only after their yes.' : ''}>
+      lead={[type.discreet && 'This is private. We ask only people who offered to help with this. They see your name only after their yes.',
+        type.consumable && 'You keep it.'].filter(Boolean).join(' ')}>
       <form className="form" onSubmit={next} noValidate>
         {type.models.length > 0 && <Choices legend="Which one?" name="model" look="opt" value={form.model} problem={missing.model}
           onChange={(model) => { change({ model }); setMissing({ ...missing, model: '' }); }}
@@ -125,10 +131,10 @@ function What({ type, form, change, starts }) {
             <Field label="To">{(about) => <select {...about} value={form.hours} onChange={(e) => change({ hours: +e.target.value })}>
               {Array.from({ length: 24 }, (_, i) => (i + 1) / 2).map((h) => <option key={h} value={h}>{clock(form.from + h * 3_600_000)}{new Date(form.from + h * 3_600_000).getDate() !== new Date(form.from).getDate() ? ' (next day)' : ''}</option>)}</select>}</Field>
           </div>
-          {bookable?.length === 0 && <p className="empty" role="status">Nobody lets people book this for later yet. You can still ask for it when you need it.</p>}
+          {bookable?.length === 0 && <p className="empty" role="status">Nobody accepts requests for later for this item yet. You can still ask for it when you need it.</p>}
         </>}
         <NoteField name="note" value={form.note} placeholder={GROUPS[type.group]?.hint} hint="People see this in the alert." problem={missing.note}
-          onChange={(e) => { change({ note: e.target.value }); setMissing({ ...missing, note: '' }); }} />
+          onChange={(e) => { change({ note: e.target.value }); setMissing({ ...missing, note: '', model: '' }); }} />
         <button className="go" disabled={later && bookable?.length === 0}>Next</button>
       </form>
     </Page>
@@ -137,23 +143,27 @@ function What({ type, form, change, starts }) {
 const clock = (t) => new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 
 function Where({ type, form, change }) {
-  const { home, act } = useData(), { run, busy, problem } = useAction();
+  const { home, act } = useData(), { run, busy, problem, setProblem } = useAction();
   const setPlace = (place) => change({ place }), { map, choose } = usePlaceMap(form.place, setPlace), later = form.when === 'later';
   const ask = () => run(async () => {
-    const common = { typeId: type.id, note: form.note, place: placeText(form.place), model: [null, ANY, OTHER].includes(form.model) ? undefined : form.model };
+    if (!placeText(form.place)) throw new Error('Write which place.');
+    const common = { typeId: type.id, note: form.note, place: placeText(form.place), areaId: form.areaId, model: [null, ANY, OTHER].includes(form.model) ? undefined : form.model };
     if (later) {
       const { bookingId } = await act('POST', '/bookings', { ...common, from: new Date(form.from), to: new Date(form.to) });
       return go(`/booking/${bookingId}`, { replace: true });
     }
-    await act('POST', '/asks', { ...common, minutes: form.minutes ?? 60 });
+    await act('POST', '/asks', { ...common, minutes: form.minutes ?? undefined }); // no time for an item that people keep
     go('/request', { replace: true });
   });
+  const mine = home.me.areaId, areas = [...home.areas].sort((a, b) => (b.id === mine) - (a.id === mine)); // where I live comes first
   const free = problem?.details?.nextFree && Math.ceil(new Date(problem.details.nextFree) / HALF_HOUR) * HALF_HOUR;
   const take = () => change({ day: Math.round((new Date(free).setHours(0, 0, 0, 0) - startOfDay(0)) / 86_400_000), from: free });
 
   return (
     <Page id="place" back={`/ask/${type.id}`} title="Where do you want to meet?" lead="Each alert starts with this place, so people who are near can help." stage={map}>
-      <PlaceFields place={form.place} usual={home.me.place ? readPlace(home.me.place).id : null} onChange={setPlace} choose={choose} />
+      <PlaceFields place={form.place} onChange={setPlace} choose={choose} />
+      {areas.length > 0 && <AreaField label="Who should we ask?" none="The full campus" words={(name) => `Only people who live in ${name}`}
+        hint={form.areaId && `Fewer people see it.${later ? '' : ' You can ask the full campus later.'}`} areas={areas} value={form.areaId} onChange={(areaId) => { change({ areaId }); setProblem(null); }} />}
       <div className="end">
         {later && <p className="empty">{type.name}, {lower(span(form.from, form.to))}.</p>}
         <Problem error={problem} />

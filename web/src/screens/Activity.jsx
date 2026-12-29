@@ -1,6 +1,6 @@
 // Everything I borrow and lend: now, later, and before.
 import { useData } from '../data.jsx';
-import { day, lower, people, span, time } from '../format.js';
+import { askWords, day, lower, span, time } from '../format.js';
 import { Page, Row, Sticker } from '../ui.jsx';
 
 function words(b, lent) {
@@ -9,6 +9,7 @@ function words(b, lent) {
   if (b.status === 'late') return lent ? `Late. ${b.person} has it` : 'Late. Please give it back';
   if (b.status === 'out') return `${lent ? 'With' : 'From'} ${b.person}, until ${time(b.ends)}`;
   if (b.looking) return 'We are looking for another one';
+  if (b.handoverAsked) return b.myHandover === null ? 'Did you meet? Please answer' : `Waiting for ${b.person}`;
   if (!b.confirmed) return `${span(b.starts, b.ends)}. ${lent ? 'Needs your answer' : `Waiting for ${b.person}`}`;
   return b.started ? `${lent ? `${b.person} comes` : `Meet ${b.person}`} by ${time(b.collectBy)}` : span(b.starts, b.ends);
 }
@@ -23,11 +24,11 @@ export function Activity() {
   return (
     <Page id="trips" tab="/activity" title="Activity" lead={all.length || home.past.length || asking ? '' : 'Things that you borrow or lend appear here.'}>
       {(now.length > 0 || asking) && <section><h2>Now</h2>
-        {asking && <Row to="/request" picture={<Sticker item={home.ask.item} />} title={home.ask.item} note={`We asked ${people(home.ask.asked)}`} />}{list(now)}</section>}
+        {asking && <Row to="/request" picture={<Sticker item={home.ask.item} />} title={home.ask.item} note={askWords(home.ask)} />}{list(now)}</section>}
       {later.length > 0 && <section><h2>Coming up</h2>{list(later)}</section>}
       {home.past.length > 0 && <section><h2>Before</h2>
         {home.past.map((b) => <Row key={b.id} to={`/booking/${b.id}`} picture={<Sticker item={b.item} />} title={b.lent ? `Your ${lower(b.item)}` : b.item}
-          note={`${b.lent ? 'To' : 'From'} ${b.person}. ${b.status === 'lost' ? 'Lost' : `Returned, ${lower(day(b.ends))}`}`} />)}</section>}
+          note={`${b.lent ? 'To' : 'From'} ${b.person}. ${b.status === 'lost' ? 'Lost' : b.keep ? `Given, ${lower(day(b.starts))}` : `Returned, ${lower(day(b.ends))}`}`} />)}</section>}
     </Page>
   );
 }
