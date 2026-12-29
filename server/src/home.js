@@ -25,7 +25,7 @@ const CURRENT = `b.status IN ('held', 'out', 'late', 'disputed') ORDER BY lower(
 export async function home(pool, secret, user) {
   const [openRequests, areas, ask, incoming, borrowing, lending, plans, past] = await Promise.all([
     countOpenRequests(pool, user),
-    pool.query('SELECT id, name FROM areas WHERE block_id = $1 ORDER BY length(name), name', [user.block_id]), // Block 2 before Block 14
+    pool.query('SELECT id, name FROM areas WHERE block_id = $1 AND (gender IS NULL OR gender = $2) ORDER BY length(name), name', [user.block_id, user.gender]), // Block 2 before Block 14
     // My latest request. It stays for a while after it ends, so the screen can say what happened.
     pool.query(
       `SELECT a.id, a.status, a.round, a.minutes, a.next_round_at AS "nextRoundAt", t.name AS item, a.type_id AS "typeId", t.consumable, a.model, a.note, a.place,

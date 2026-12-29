@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS areas (
   name      TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 40)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS areas_by_name ON areas (block_id, lower(name));
+ALTER TABLE areas    ADD COLUMN IF NOT EXISTS gender TEXT CHECK (gender IN ('female', 'male'));  -- who can live there. NULL means everyone
 ALTER TABLE users    ADD COLUMN IF NOT EXISTS area_id INT REFERENCES areas;
 ALTER TABLE asks     ADD COLUMN IF NOT EXISTS area_id INT REFERENCES areas;  -- look only here. NULL means the full campus
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS area_id INT REFERENCES areas;
@@ -61,6 +62,18 @@ CREATE INDEX IF NOT EXISTS handovers_by_time ON events (at) WHERE what IN ('out'
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS handover_asked BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS owner_gave BOOLEAN;    -- NULL means no answer yet
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS borrower_got BOOLEAN;
+
+-- Passwords have their own table, so a query that reads people never brings one along. See passwords.js.
+CREATE TABLE IF NOT EXISTS passwords (
+  user_id  INT PRIMARY KEY REFERENCES users,
+  hash     TEXT NOT NULL
+);
+-- Wrong passwords for each email, also for an email without an account. After 15 minutes the row goes away.
+CREATE TABLE IF NOT EXISTS password_tries (
+  email  TEXT PRIMARY KEY,
+  tries  INT NOT NULL DEFAULT 1,
+  since  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- Items that a campus added itself have a block. The others are for everyone.
 ALTER TABLE item_types ADD COLUMN IF NOT EXISTS block_id INT REFERENCES blocks;

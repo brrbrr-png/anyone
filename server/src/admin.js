@@ -82,7 +82,10 @@ export async function adminOverview(pool, adminId) {
   const { rows: suggestions } = await pool.query(
     `SELECT s.id, s.name, s.group_name AS "group", u.name AS person FROM suggestions s JOIN users u ON u.id = s.user_id
      WHERE s.status = 'open' AND u.block_id = (SELECT block_id FROM users WHERE id = $1) ORDER BY s.id`, [adminId]);
-  return { reports, bookings, stopped, suggestions };
+  // All hostels. In the rest of the app, people see only the ones where they can live.
+  const { rows: areas } = await pool.query(
+    'SELECT id, name, gender FROM areas WHERE block_id = (SELECT block_id FROM users WHERE id = $1) ORDER BY length(name), name', [adminId]);
+  return { reports, bookings, stopped, suggestions, areas };
 }
 
 export function dismissReport(pool, { reportId, adminId }) {
@@ -174,12 +177,12 @@ export function answerSuggestion(pool, { suggestionId, adminId, add, name, group
   });
 }
 
-// The hostels of this campus. Without an id it adds one. With an empty name it removes one that nobody uses.
-export function saveArea(pool, { areaId = null, adminId, name }) {
+// The hostels of this campus, for women, for men, or for everyone (null). Without an id it adds one. With an empty name it removes one that nobody uses.
+export function saveArea(pool, { areaId = null, adminId, name, gender = null }) {
   return transaction(pool, async (db) => {
     await checkAdmin(db, adminId);
     const { rows: [{ block_id: blockId }] } = await db.query('SELECT block_id FROM users WHERE id = $1', [adminId]);
-    const { rowCount } = areaId === null ? await db.query('INSERT INTO areas (block_id, name) VALUES ($1, $2)', [blockId, name])
+    const { rowCount } = areaId === null ? await db.query('INSERT INTO areas (block_id, name, gender) VALUES ($1, $2, $3)', [blockId, name, gender])
       : name ? await db.query('UPDATE areas SET name = $3 WHERE id = $1 AND block_id = $2', [areaId, blockId, name])
         : await db.query('DELETE FROM areas WHERE id = $1 AND block_id = $2', [areaId, blockId]);
     if (!rowCount) fail('NOT_FOUND', 'This place is not in your list.');

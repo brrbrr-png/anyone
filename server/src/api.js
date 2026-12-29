@@ -5,7 +5,7 @@ import express from 'express';
 import { adminOverview, adminRelease, allowPerson, answerSuggestion, blockPerson, dismissReport, reportAsk, reportPerson, saveArea } from './admin.js';
 import { removeSubscription, saveSubscription, sendAlert } from './alerts.js';
 import { acceptAsk, answerOffer, cancelAsk, createAsk, declineAsk, keepAsk, openRequests, seeAsk, widenAsk } from './asks.js';
-import { sendCode, signIn, signOut, userFromToken } from './auth.js';
+import { sendCode, signIn, signInWithPassword, signOut, userFromToken } from './auth.js';
 import { answerHandover, answerPlace, bookAhead, cancelBooking, confirmBooking, gotItBack, handOver, helperFellThrough, reportProblem, saysReturned, sendMessage, settleBooking, stillMeeting, suggestPlace } from './bookings.js';
 import { createDemo, makeDemoLate, prepareLateDemo, skipDemoTime } from './demo.js';
 import { home } from './home.js';
@@ -84,9 +84,13 @@ export function createApi(pool, settings) {
   api.get('/health', async (req, res) => { await pool.query('SELECT 1'); res.json({ ok: true }); });
   api.post('/login/code', limitPerHour(300), async (req, res) => { await sendCode(pool, settings, req.body); res.json({ sent: true }); });
   api.post('/login', limitPerHour(600), async (req, res) => {
-    const { email, code, name, room, blockId, areaId } = req.body;
-    res.json(await signIn(pool, settings, { email, code: text(code, 'code', 6), name: optional(name, 'name', 40), gender: req.body.gender == null ? undefined : gender(req.body.gender),
+    const { email, code, password, name, room, blockId, areaId } = req.body;
+    res.json(await signIn(pool, settings, { email, code: text(code, 'code', 6), password, name: optional(name, 'name', 40), gender: req.body.gender == null ? undefined : gender(req.body.gender),
       room: optional(room, 'room', 10), spots: spots(req.body.spots ?? []), blockId: blockId == null ? undefined : whole(blockId, 'block'), areaId: areaId == null ? null : whole(areaId, 'place') }));
+  });
+  api.post('/login/password', limitPerHour(600), async (req, res) => {
+    const { email, password } = req.body;
+    res.json(await signInWithPassword(pool, settings, { email, password: typeof password === 'string' ? password.slice(0, 200) : '' }));
   });
   api.post('/demo', limitPerHour(100), async (req, res) => res.json(await createDemo(pool)));
 
@@ -97,10 +101,10 @@ export function createApi(pool, settings) {
     next();
   });
   const id = (req) => whole(req.params.id, 'id');
-  // Where to look, or where someone lives. It must be a place on their own campus.
+  // Where to look, or where someone lives. It must be a place on their own campus, and not a hostel for the other gender.
   const area = async (user, areaId) => {
     if (areaId == null) return null;
-    const { rowCount } = await pool.query('SELECT 1 FROM areas WHERE id = $1 AND block_id = $2', [whole(areaId, 'place'), user.block_id]);
+    const { rowCount } = await pool.query('SELECT 1 FROM areas WHERE id = $1 AND block_id = $2 AND (gender IS NULL OR gender = $3)', [whole(areaId, 'place'), user.block_id, user.gender]);
     return rowCount ? areaId : fail('BAD_INPUT', 'Choose a place from the list.');
   };
 
@@ -112,10 +116,13 @@ export function createApi(pool, settings) {
   api.get('/live', (req, res) => settings.live.open(req.user.id, res));
   api.get('/home', act((req) => home(pool, secret, req.user)));
   api.patch('/me', act(async (req, userId) => {
-    const { quiet = req.user.quiet, discreetHelper = req.user.discreet_helper, awayUntil, areaId = req.user.area_id } = req.body;
-    await pool.query('UPDATE users SET quiet = $2, discreet_helper = $3, away_until = $4, spots = $5, area_id = $6, gender = $7 WHERE id = $1',
+    const { quiet = req.user.quiet, discreetHelper = req.user.discreet_helper, awayUntil, areaId } = req.body;
+    const newGender = req.body.gender === undefined ? req.user.gender : gender(req.body.gender);
+    const livesIn = areaId === undefined ? req.user.area_id : await area({ ...req.user, gender: newGender }, areaId);
+    // Someone who corrects their gender can't stay in a hostel for the other one.
+    await pool.query('UPDATE users SET quiet = $2, discreet_helper = $3, away_until = $4, spots = $5, area_id = (SELECT id FROM areas WHERE id = $6 AND (gender IS NULL OR gender = $7)), gender = $7 WHERE id = $1',
       [userId, yesNo(quiet, 'quiet'), yesNo(discreetHelper, 'discreetHelper'), awayUntil === undefined ? req.user.away_until : awayDate(awayUntil),
-        spots(req.body.spots ?? req.user.spots), await area(req.user, areaId), req.body.gender === undefined ? req.user.gender : gender(req.body.gender)]);
+        spots(req.body.spots ?? req.user.spots), livesIn, newGender]);
   }));
 
   api.get('/item-types', act((req) => itemTypes(pool, req.user)));
@@ -203,7 +210,7 @@ export function createApi(pool, settings) {
     const add = yesNo(req.body.add, 'add');
     return answerSuggestion(pool, { suggestionId: id(req), adminId, add, ...(add && { name: text(req.body.name, 'name', 40), group: text(req.body.group, 'group', 20) }) });
   }));
-  api.post('/admin/areas', act((req, adminId) => saveArea(pool, { adminId, name: text(req.body.name, 'name', 40) })));
+  api.post('/admin/areas', act((req, adminId) => saveArea(pool, { adminId, name: text(req.body.name, 'name', 40), gender: req.body.gender == null ? null : gender(req.body.gender) })));
   api.patch('/admin/areas/:id', act((req, adminId) => saveArea(pool, { areaId: id(req), adminId, name: text(req.body.name, 'name', 40) })));
   api.delete('/admin/areas/:id', act((req, adminId) => saveArea(pool, { areaId: id(req), adminId, name: '' })));
 

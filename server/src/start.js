@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import nodemailer from 'nodemailer';
 import * as webpush from 'web-push';
 import { alertSender } from './alerts.js';
+import { addHostels } from '../db/hostels.js';
 import { addAllItemTypes } from '../db/item-types.js';
 import { createApi } from './api.js';
 import { upgradeSchema } from './db.js';
@@ -19,7 +20,7 @@ function emailSender(env) {
   }
   const mail = nodemailer.createTransport(env.SMTP_URL);
   return (to, code) => mail.sendMail({ from: env.EMAIL_FROM, to, subject: `${code} is your Anyone? code`,
-    text: `Your sign-in code is ${code}. It works for 10 minutes.\n\nIf you didn't ask for it, ignore this email.` });
+    text: `Your code is ${code}. It works for 10 minutes. Then you choose a password.\n\nIf you didn't ask for it, ignore this email.` });
 }
 
 function pushSender(env) {
@@ -36,6 +37,7 @@ export async function start(pool, env) {
 
   await upgradeSchema(pool);
   await addAllItemTypes(pool);
+  await addHostels(pool);
   const live = startLive(pool);
   await live.ready;
   const app = createApi(pool, {

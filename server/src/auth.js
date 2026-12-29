@@ -1,10 +1,15 @@
-// Signing in without passwords: we email a 6-digit code, and a correct code gives the phone a token.
+// Signing in. A code by email proves the first time that the email is yours, and then you choose a password.
+// After that the password is enough. A forgotten password needs a new code.
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { transaction } from './db.js';
+import { checkPassword, isPassword, scramblePassword } from './passwords.js';
 import { fail, GENDERS } from './rules.js';
 
 const CODE_MINUTES = 10;
 const MAX_TRIES = 5;
+const SESSION_DAYS = 30;       // after this, the phone asks for the password again
+const PASSWORD_TRIES = 10;     // for one email, in PASSWORD_MINUTES
+const PASSWORD_MINUTES = 15;
 
 const fingerprint = (token) => createHash('sha256').update(token).digest('hex');
 const scramble = (secret, email, code) => createHmac('sha256', secret).update(`login:${email}:${code}`).digest('hex');
@@ -33,10 +38,14 @@ export async function sendCode(pool, { secret, domains, sendEmail }, { email }) 
   }
 }
 
-// Returns { token } when signed in, { wrongCode, triesLeft } for a wrong code, or { newAccount, blocks }
-// when the code is right but we still need a name and a campus (a "block").
-export function signIn(pool, { secret, domains, adminEmails = [] }, { email, code, name, gender, room = '', spots = [], blockId, areaId = null }) {
+// The code from the email, for a new account and for a forgotten password. Returns
+//   { wrongCode, triesLeft }   for a wrong code
+//   { newAccount, blocks }     the code is right, but we still need a password, a name and a campus (a "block")
+//   { newPassword }            the code is right and there is an account, so we only need a new password
+//   { token, created }         signed in
+export async function signIn(pool, { secret, domains, adminEmails = [] }, { email, code, password, name, gender, room = '', spots = [], blockId, areaId = null }) {
   const address = cleanEmail(email, domains);
+  const hash = password === undefined ? null : await scramblePassword(checkPassword(password, address)); // slow, so not inside the transaction
   return transaction(pool, async (db) => {
     const { rows: [login] } = await db.query(
       `SELECT * FROM login_codes WHERE email = $1 AND sent_at > now() - make_interval(mins => $2) AND tries < $3 FOR UPDATE`,
@@ -49,18 +58,38 @@ export function signIn(pool, { secret, domains, adminEmails = [] }, { email, cod
     }
 
     let { rows: [user] } = await db.query('SELECT id FROM users WHERE email = $1', [address]);
+    const created = !user;
+    if (user && !hash) return { newPassword: true };
     if (!user) {
-      const { rows: blocks } = await db.query(`SELECT b.id, b.name, COALESCE((SELECT json_agg(json_build_object('id', a.id, 'name', a.name) ORDER BY length(a.name), a.name)
+      const { rows: blocks } = await db.query(`SELECT b.id, b.name, COALESCE((SELECT json_agg(json_build_object('id', a.id, 'name', a.name, 'gender', a.gender) ORDER BY length(a.name), a.name)
          FROM areas a WHERE a.block_id = b.id), '[]') AS areas FROM blocks b WHERE NOT b.demo ORDER BY b.name`);
-      if (!name || !GENDERS.includes(gender) || !blocks.some((b) => b.id === blockId)) return { newAccount: true, blocks };
+      if (!hash || !name || !GENDERS.includes(gender) || !blocks.some((b) => b.id === blockId)) return { newAccount: true, blocks };
       ({ rows: [user] } = await db.query(
         `INSERT INTO users (block_id, email, name, room, spots, role, gender, area_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT id FROM areas WHERE id = $8 AND block_id = $1)) RETURNING id`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT id FROM areas WHERE id = $8 AND block_id = $1 AND (gender IS NULL OR gender = $7))) RETURNING id`,
         [blockId, address, name, room, spots, adminEmails.includes(address) ? 'admin' : 'student', gender, areaId]));
     }
+    await db.query('INSERT INTO passwords (user_id, hash) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET hash = $2', [user.id, hash]);
+    await db.query('DELETE FROM sessions WHERE user_id = $1', [user.id]); // a new password signs out every other phone
+    await db.query('DELETE FROM password_tries WHERE email = $1', [address]);
     await db.query('DELETE FROM login_codes WHERE email = $1', [address]); // each code works once
-    return { token: await createSession(db, user.id, 30) };
+    return { token: await createSession(db, user.id, SESSION_DAYS), created };
   });
+}
+
+// Email and password. The answer is the same for a wrong password and for an email without an account.
+export async function signInWithPassword(pool, { domains }, { email, password }) {
+  const address = cleanEmail(email, domains);
+  // Count the try before we check it, so many guesses at the same moment all count.
+  await pool.query('DELETE FROM password_tries WHERE since < now() - make_interval(mins => $1)', [PASSWORD_MINUTES]);
+  const { rowCount } = await pool.query(
+    `INSERT INTO password_tries (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET tries = password_tries.tries + 1
+     WHERE password_tries.tries < $2`, [address, PASSWORD_TRIES]);
+  if (!rowCount) fail('SLOW_DOWN', `Too many wrong passwords. Wait ${PASSWORD_MINUTES} minutes, or tap “Forgot password”.`);
+  const { rows: [user] } = await pool.query('SELECT u.id, p.hash FROM users u LEFT JOIN passwords p ON p.user_id = u.id WHERE u.email = $1', [address]);
+  if (!(await isPassword(password, user?.hash))) fail('BAD_LOGIN', 'This email and password don’t match. If you have no password yet, tap “Forgot password”.');
+  await pool.query('DELETE FROM password_tries WHERE email = $1', [address]);
+  return { token: await createSession(pool, user.id, SESSION_DAYS) };
 }
 
 export async function createSession(db, userId, days) {
