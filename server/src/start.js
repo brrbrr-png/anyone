@@ -13,7 +13,7 @@ import { repeat, tick } from './worker.js';
 
 const list = (value) => (value ?? '').split(',').map((v) => v.trim().toLowerCase()).filter(Boolean);
 
-function emailSender(env) {
+export function emailSender(env) {
   // Brevo HTTP API for email delivery
   if (env.BREVO_KEY) {
     return async (to, code) => {
