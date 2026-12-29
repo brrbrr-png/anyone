@@ -6,7 +6,7 @@ import { adminOverview, adminRelease, allowPerson, answerSuggestion, blockPerson
 import { removeSubscription, saveSubscription, sendAlert } from './alerts.js';
 import { acceptAsk, answerOffer, cancelAsk, createAsk, declineAsk, keepAsk, openRequests, seeAsk, widenAsk } from './asks.js';
 import { sendCode, signIn, signOut, userFromToken } from './auth.js';
-import { answerHandover, answerPlace, bookAhead, cancelBooking, confirmBooking, gotItBack, handOver, helperFellThrough, reportProblem, saysReturned, sendMessage, settleBooking, suggestPlace } from './bookings.js';
+import { answerHandover, answerPlace, bookAhead, cancelBooking, confirmBooking, gotItBack, handOver, helperFellThrough, reportProblem, saysReturned, sendMessage, settleBooking, stillMeeting, suggestPlace } from './bookings.js';
 import { createDemo, makeDemoLate, prepareLateDemo, skipDemoTime } from './demo.js';
 import { home } from './home.js';
 import { addItem, bookableItems, changeItem, itemTypes, myItems, mySuggestions, removeItem, suggestType } from './items.js';
@@ -170,6 +170,7 @@ export function createApi(pool, settings) {
   api.post('/bookings/:id/place/answer', act((req, userId) => answerPlace(pool, {
     bookingId: id(req), userId, place: text(req.body.place, 'meeting place', 60), yes: yesNo(req.body.yes, 'yes') })));
   api.post('/bookings/:id/handed-over', act((req, userId) => answerHandover(pool, { bookingId: id(req), userId, yes: yesNo(req.body.yes, 'yes') })));
+  api.post('/bookings/:id/still-meeting', act((req, userId) => stillMeeting(pool, { bookingId: id(req), userId })));
   api.post('/bookings/:id/hand-over', act((req, userId) => handOver(pool, secret, { bookingId: id(req), userId, code: text(req.body.code, 'code', 4) })));
   api.post('/bookings/:id/returned', act((req, userId) => gotItBack(pool, { bookingId: id(req), userId })));
   api.post('/bookings/:id/says-returned', act((req, userId) => saysReturned(pool, { bookingId: id(req), userId })));

@@ -69,9 +69,9 @@ test('a private request shows no item, place or description on a locked phone', 
   const b = await makeBlock(pool);
   await pool.query('UPDATE item_types SET discreet = true WHERE id = $1', [b.type.id]);
   await pool.query('UPDATE users SET discreet_helper = true WHERE id = $1', [b.owners[0].id]);
-  const { id: askId } = await createAsk(pool, b.asha.id, { typeId: b.type.id, minutes: 60, note: 'secret words' });
+  const { id: askId } = await createAsk(pool, b.asha.id, { typeId: b.type.id, minutes: 60, note: 'secret words', place: 'Library' });
   const [alert] = await lastAlerts('ask_id', askId, 'round');
-  assert.ok(!`${alert.title} ${alert.body}`.includes('secret') && !alert.title.includes(b.type.name));
+  assert.doesNotMatch(`${alert.title} ${alert.body}`, new RegExp(`secret|Library|${b.type.name}`));
 });
 
 test('a model is a filter: only that model, or an item without a model, is asked', async () => {

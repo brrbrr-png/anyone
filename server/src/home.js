@@ -1,4 +1,5 @@
 // Everything a phone needs to draw its screens. The website asks for this every 2 seconds.
+import { adminWork } from './admin.js';
 import { countOpenRequests, WOULD_KEEP } from './asks.js';
 import { codeFor } from './bookings.js';
 import { UNIT_LOST } from './planner.js';
@@ -13,6 +14,7 @@ const BOOKINGS = `
          CASE WHEN b.confirmed_at IS NOT NULL OR i.owner_id = $1 THEN i.note ELSE '' END AS "itemNote",
          b.confirmed_at IS NOT NULL AS confirmed, b.answer_by AS "answerBy", b.status = 'held' AND (b.check_by IS NOT NULL OR b.unsure) AS "stillOk", b.unsure,
          b.status = 'held' AND b.handover_asked AS "handoverAsked", CASE WHEN i.owner_id = $1 THEN b.owner_gave ELSE b.borrower_got END AS "myHandover", COALESCE(b.owner_gave, false) AS "ownerGave",
+         EXISTS (SELECT 1 FROM events WHERE booking_id = b.id AND what = 'still_meeting' AND actor_id = $1) AS "waitedMore",
          other.id AS "personId", other.name AS person, CASE WHEN b.confirmed_at IS NOT NULL THEN other.room END AS room
   FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id JOIN users owner ON owner.id = i.owner_id`;
 const CURRENT = `b.status IN ('held', 'out', 'late', 'disputed') ORDER BY lower(b.during)`;
@@ -69,5 +71,6 @@ export async function home(pool, secret, user) {
     borrowing: borrowing.rows.map((b) => ({ ...clean(b), code: b.status === 'held' && b.confirmed && b.started && !b.looking ? codeFor(secret, b.id) : null })),
     lending: lending.rows.map(clean),
     past: past.rows,
+    admin: user.role === 'admin' ? await adminWork(pool, user.block_id) : null,
   };
 }

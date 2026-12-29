@@ -38,8 +38,15 @@ export async function reportPerson(pool, { reporterId, reportedId, reason, sawRe
      AND NOT EXISTS (SELECT 1 FROM reports WHERE reporter_id = $1 AND reported_id = $2 AND status = 'open')
      RETURNING id`, [reporterId, reportedId, reason, sawRequest]);
   if (!report) fail('CANNOT_REPORT', 'You already reported this person, or you have not dealt with them yet.');
+  await logEvent(pool, { actor: reporterId, what: 'reported' }); // tells the admins
   return report;
 }
+
+// How many things wait for an admin. The bell shows it.
+export const adminWork = async (db, blockId) => (await db.query(
+  `SELECT (SELECT count(*)::int FROM bookings b JOIN items i ON i.id = b.item_id JOIN users o ON o.id = i.owner_id WHERE b.status = 'disputed' AND o.block_id = $1) AS problems,
+          (SELECT count(*)::int FROM reports r JOIN users u ON u.id = r.reported_id WHERE r.status = 'open' AND u.block_id = $1) AS reports,
+          (SELECT count(*)::int FROM suggestions s JOIN users u ON u.id = s.user_id WHERE s.status = 'open' AND u.block_id = $1) AS items`, [blockId])).rows[0];
 
 export async function adminOverview(pool, adminId) {
   await checkAdmin(pool, adminId);

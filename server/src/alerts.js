@@ -51,7 +51,7 @@ async function alertsForAsk(pool, event) {
     `SELECT a.*, t.name AS type, t.discreet, t.consumable FROM asks a JOIN item_types t ON t.id = a.type_id WHERE a.id = $1`, [event.ask_id]);
   const { rows: pings } = await pool.query('SELECT * FROM pings WHERE ask_id = $1', [event.ask_id]);
   const tag = `ask-${ask.id}`;
-  // A private item shows neither its name nor the description, because others can see a locked phone.
+  // A private item shows neither its name, the place nor the description, because others can see a locked phone.
   const item = ask.discreet ? 'a private item' : `"${ask.model ? `${ask.type} (${ask.model})` : ask.type}"`;
   const endedNow = (p) => ['too_late', 'refused'].includes(p.status) && p.offer_at?.getTime() === event.at.getTime();
   // "Sorted" only when the borrower really has one. People whose offer just ended get a real alert, because they may be waiting.
@@ -62,7 +62,7 @@ async function alertsForAsk(pool, event) {
     case 'round':
     case 'asked_again': // the ones who were asked in the same step as this event
       return pings.filter((p) => p.status === 'waiting' && p.sent_at.getTime() === event.at.getTime())
-        .map((p) => ({ userId: p.user_id, question: ask.id, tag, title: `${near(ask.place)}Someone needs ${item}`,
+        .map((p) => ({ userId: p.user_id, question: ask.id, tag, title: `${ask.discreet ? '' : near(ask.place)}Someone needs ${item}`,
           body: `Now${ask.consumable ? '' : `, for ${lasts(ask.minutes)}`}.${ask.discreet ? '' : `${spot(ask.place)}${quote(ask.note)}`}` }));
     case 'accepted':
     case 'offer_taken': return over('Sorted, thanks!', 'Someone else was faster. You can ignore the last request.');
@@ -78,6 +78,11 @@ async function alertsForAsk(pool, event) {
     default: return [];
   }
 }
+
+// The admins of the campus where this person is. No names, because others can see a locked phone.
+const toAdmins = async (pool, personId, title) => (await pool.query(
+  `SELECT a.id FROM users a JOIN users p ON p.block_id = a.block_id WHERE p.id = $1 AND a.role = 'admin' AND NOT a.blocked`, [personId]))
+  .rows.map(({ id }) => ({ userId: id, title, body: 'Open Admin in the app.', tag: 'admin' }));
 
 async function alertsForBooking(pool, event) {
   const { rows: [b] } = await pool.query(
@@ -112,7 +117,7 @@ async function alertsForBooking(pool, event) {
     case 'due_soon': return [to(b.borrower_id, `Please return "${b.type}" soon`, `It is due back at ${time(b.ends)}.`)];
     case 'says_returned': return [to(b.owner_id, `Do you have "${b.type}" back?`, `${b.borrower} says that they returned it. Please answer in the app. After 24 hours without an answer, we close the loan.`)];
     case 'late': return b.claimed_back_at ? [] : both(`"${b.type}" is late`, 'Please return it, or confirm that it came back.');
-    case 'at_risk': return b.any_unit || !b.unit_lost ? [] : [ // with any_unit, the planner tells them what it found
+    case 'at_risk': return !b.unit_lost || (b.any_unit && b.starts > event.at) ? [] : [ // before the start of an any_unit booking, the planner tells them what it found
       to(b.borrower_id, 'Your booking may be delayed', `"${b.type}" has not come back yet. If it stays out, we will look for another one.`)];
     case 'moved': return b.status !== 'held' ? [] : [
       to(b.borrower_id, 'Your pickup place changed', `Your "${b.type}" now comes from ${b.owner}.${spot(b.meet)}${quote(b.item_note)} ${b.starts > event.at ? 'The time is the same.' : `Pick it up by ${time(b.collect_by)}.`}`),
@@ -129,7 +134,8 @@ async function alertsForBooking(pool, event) {
       to(b.owner_id, `Did you give "${b.type}" to ${b.borrower}?`, `Nobody typed the code. Without an answer by ${time(b.collect_by)}, it is free again.`)];
     case 'says_gave': return [to(b.borrower_id, `${b.owner} says that you have "${b.type}"`, 'Is this correct? Without an answer, the loan starts.')];
     case 'out': return event.note ? both(`The loan of "${b.type}" has started`, `It comes back by ${time(b.ends)}.`) : [];
-    case 'disputed': return both('A problem was reported', `An admin will look at "${b.type}".`);
+    case 'still_meeting': return both(`${sender} still wants to meet`, `The pickup is now by ${time(b.collect_by)}.${spot(b.meet)}`);
+    case 'disputed': return [...both('A problem was reported', `An admin will look at "${b.type}".`), ...await toAdmins(pool, b.owner_id, 'A loan needs your decision')];
     case 'lost': return both('Problem settled', `"${b.type}" was marked as lost.`);
     default: return [];
   }
@@ -162,6 +168,7 @@ async function alertsForPlan(pool, event) {
 
 export async function alertsFor(pool, event) {
   if (event.plan_id) return alertsForPlan(pool, event);
+  if (event.what === 'reported') return (await toAdmins(pool, event.actor_id, 'Someone sent a report')).filter((a) => a.userId !== event.actor_id);
   const alerts = [];
   if (event.booking_id) alerts.push(...await alertsForBooking(pool, event));
   if (event.ask_id && (!event.booking_id || ['accepted', 'offer_taken'].includes(event.what))) alerts.push(...await alertsForAsk(pool, event));
