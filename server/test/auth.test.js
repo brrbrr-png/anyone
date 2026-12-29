@@ -18,13 +18,15 @@ const send = (email) => sendCode(pool, options, { email });
 const enter = (email, details = {}) => signIn(pool, options, { email, code: lastCode, ...details });
 const wrong = () => (lastCode === '000000' ? '111111' : '000000');
 
-test('new student: code, then name, room and block, then signed in', async () => {
+test('new student: code, then password, name, room and block, then signed in', async () => {
   const { block } = await makeBlock(pool);
   await send(' Asha@College.edu ');
   const first = await enter('asha@college.edu');
   assert.equal(first.newAccount, true);
   assert.ok(first.blocks.some((b) => b.id === block.id));
-  const { token } = await enter('asha@college.edu', { name: 'Asha', gender: 'female', room: '204', blockId: block.id });
+  assert.equal((await enter('asha@college.edu', { name: 'Asha', gender: 'female', blockId: block.id })).newAccount, true, 'not without a password');
+  const { token, created } = await enter('asha@college.edu', { password: 'mango tree 7', name: 'Asha', gender: 'female', room: '204', blockId: block.id });
+  assert.equal(created, true, 'so the website asks what she can lend');
   assert.equal((await userFromToken(pool, token)).room, '204');
   await assert.rejects(enter('asha@college.edu'), code('CODE_EXPIRED'), 'each code works once');
   await signOut(pool, token);
@@ -66,9 +68,9 @@ test('admins come from the settings, and demo blocks are never offered to real s
   await send('boss@college.edu');
   const { blocks } = await enter('boss@college.edu');
   assert.ok(!blocks.some((b) => b.id === demo.blockId));
-  const { newAccount } = await enter('boss@college.edu', { name: 'Boss', gender: 'male', room: '1', blockId: demo.blockId });
+  const { newAccount } = await enter('boss@college.edu', { password: 'mango tree 7', name: 'Boss', gender: 'male', room: '1', blockId: demo.blockId });
   assert.equal(newAccount, true);
-  const { token } = await enter('boss@college.edu', { name: 'Boss', gender: 'male', room: '1', blockId: block.id });
+  const { token } = await enter('boss@college.edu', { password: 'mango tree 7', name: 'Boss', gender: 'male', room: '1', blockId: block.id });
   assert.equal((await userFromToken(pool, token)).role, 'admin');
 });
 
