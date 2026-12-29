@@ -1,7 +1,9 @@
 # Anyone?: what we do next
 
 Rules for this file:
-- It has work that is not finished. Part 4 has ideas that the team must discuss first. Do not build them before that.
+- It has work that is not finished.
+- **Part 2 has real bugs and problems.** They are not solved. We know what is wrong, and we can fix them without a discussion.
+- **Part 3 has decisions to be taken.** Do not build these before the team decides.
 - When a part is finished, move it to `WHAT-WE-BUILT.md`, with the reason for each decision.
 
 ## 1. Necessary before we submit
@@ -21,23 +23,59 @@ Rules for this file:
 | 11 | Each member can explain the code. One person explains the planner in detail | All | A judge can ask any member |
 | 12 | Final check and submit | Repository owner | |
 
-## 2. A rule that we agreed, but did not build
+## 2. Bugs and problems to fix (not solved yet)
 
-| Rule | Why |
-|---|---|
-| Two missed pickups in one week pause borrowing | Now there is no result for a person who never comes. **Open question:** how does the app know who did not come? The app now asks both people if they met. That does not tell us whose fault it was |
+**These are actual problems in the app now.** Most of them come from an independent review of all rules on 29 December 2026. That review found 20 points. Only the six most important ones are fixed (see `WHAT-WE-BUILT.md`). All problems below are still open.
 
-## 3. Known gaps
+### Safety and privacy
 
-| Gap | Why it is important |
-|---|---|
-| Alerts after the yes show the name of a private item, and the admin list too | Other people can see a locked phone |
-| A reported person can be matched again with the person who reported them | The person who reported does not feel safe |
-| Ask and cancel, again and again, uses the daily alerts of the helpers | One person can annoy many people |
-| A textbook can be borrowed for 12 hours maximum | A student often needs it for some days |
-| The map places are in the code | Another campus must change the code |
+| # | Problem now | Fix |
+|---|---|---|
+| 1 | Two people can be matched again after one reported the other, also after an admin closes the report | Never match these two people: not in a request, an offer, a booking for later, or a plan |
+| 2 | Alerts **after** the yes show the name of a private item on a locked phone. The admin list shows it too | Write "your item" for private items |
+| 3 | For later bookings, both people see the name before the yes. Sign-up promises "only after a yes" | Hide the names until the yes |
+| 4 | The server gives the owner's name for each item that can be booked. The website does not show it, but a person can read it | Remove the name from that answer |
+| 5 | An admin cannot make a new item private. For example, "Tampons" would be a normal item with its name in Open requests | A switch "Private" when the admin adds the item |
 
-## 4. Discuss with the team first (not decided, do not build)
+### Abuse
+
+| # | Problem now | Fix |
+|---|---|---|
+| 6 | About 10 times "ask and cancel" can use all daily alerts of up to 20 people. Real requests then do not reach them | After some cancels in one hour, the person must wait |
+| 7 | An admin can decide their own loan, and close a report about themselves | Refuse it when the admin is one of the two people |
+| 8 | A person with a late or lost item can still collect an item that they booked before | Check again at the pickup |
+| 9 | Email addresses with "+" are accepted, so one person can perhaps make two accounts | Refuse "+" |
+| 10 | A helper can offer, take the offer back, and offer again. Each time the borrower gets an alert | One offer for each request |
+| 11 | The borrower can tap "isn't there" one second after the yes, and the helper gets a bad mark | Possible only after some minutes |
+
+### People who are stuck, or who are not told
+
+| # | Problem now | Fix |
+|---|---|---|
+| 12 | After 24 hours, a false "I returned it" is final. The owner cannot report it, and the admin cannot mark the item as lost | Allow a report for some days after that |
+| 13 | The owner reports a problem and then finds the item. They cannot end the problem, and the borrower stays blocked | "I got it back" must also work in a problem |
+| 14 | An owner who gave the item before the code cannot report it when the booking is closed | "They have my item" on a closed booking |
+| 15 | Nobody recorded the pickup of a booking for later. No new search starts, and the alert does not say what to do | Search again one time, as for a request for now |
+| 16 | A booking falls through while the borrower has another open request. No new search starts, and nobody tells them | Tell them to end the open request first |
+| 17 | An owner sets "I'm away" while their item is out. The borrower cannot return it, and becomes late | Warn the owner, and let the borrower say "I could not return it" |
+| 18 | A late loan gives one alert, and then nothing more | Remind them again |
+| 19 | An admin frees an item before the booking starts. The borrower gets no help, but our text promises it | Search again, or correct the text |
+| 20 | Demo only: a booking for later that starts in less than about 7 minutes ends before the owner can answer | Use the same speed for both times |
+
+## 3. Decisions to be taken (the team must decide)
+
+### Short questions
+
+| # | Question | Proposal |
+|---|---|---|
+| 1 | We agreed that two missed pickups in one week pause borrowing. How does the app know who did not come? "Did you meet?" does not tell us whose fault it was | Open |
+| 2 | How many items can one person have at the same time? Now there is no limit, so a dishonest person can collect many | 3 |
+| 3 | Can a borrower ask for more time? Now the loan becomes late, also if the owner agrees | Yes, "30 more minutes", and the owner must agree |
+| 4 | A person can choose any hostel, and change it at any time. Must we check it? It can be a safety problem | Say "people who say that they live in …", and allow one change in 30 days |
+| 5 | A request at 3:00 at night can wake people. Do we want a rule? | "Quiet until 08:00" as a choice |
+| 6 | A textbook can be borrowed for 12 hours maximum, but a student often needs it for days | Longer loans for books, or no books in the list |
+| 7 | Who are the admins? If one admin has a problem of their own, another admin must decide | Two admins minimum |
+| 8 | The map places are in the code. Must an admin be able to change them? | Not for this contest |
 
 ### A small chat between the borrower and the owner
 **Why we think about it:** ready messages cannot solve "I am at the other gate", or a disagreement about the place.
@@ -70,7 +108,7 @@ Rules for this file:
 
 ### Items that depend on gender
 **Why we think about it:** some items are for one gender, for example sanitary pads, or some clothes. A person can feel uncomfortable when they ask or get the request, and the wrong type of clothes helps nobody.
-**Now:** the app does not ask for gender. Sanitary pads are a private item: only people who turned on "Private requests" get the question, and the first alert does not name the item (later alerts do, see part 3). For clothes, the borrower can write the size and type in the description.
+**Now:** the app does not ask for gender. Sanitary pads are a private item: only people who turned on "Private requests" get the question, and the first alert does not name the item (later alerts do, see part 2). For clothes, the borrower can write the size and type in the description.
 
 **Questions for the team:**
 - Is the private setting enough for sanitary pads, or do we need more?

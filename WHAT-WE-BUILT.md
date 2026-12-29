@@ -2,7 +2,7 @@
 
 This file describes the app **as it is now**: each feature, each rule, each special case, and the reason for each decision.
 
-- Last update: 29 December 2026. All 189 server tests pass.
+- Last update: 29 December 2026. All 198 server tests pass. An independent review of all rules is done: the six most important problems are fixed. The other problems are **not solved yet**: see parts 2 and 3 of `TODO.md`.
 - What comes next is in `TODO.md`. When a part is finished, it moves from there to this file.
 - The short version, with the setup, is `README.md`.
 
@@ -249,9 +249,13 @@ How two people should talk about the place is **still in discussion**. It is not
 
 ## 10. Handover
 
-1. The borrower gets the item in their hand first.
-2. The borrower shows a **4-digit code**. The owner types it.
-3. Now the loan starts, and the app knows who has the item.
+1. The two people meet. The borrower sees the item and shows a **4-digit code**.
+2. The owner types the code while the item is still in their hand.
+3. Now the loan starts, and the app knows who has the item. The owner gives it.
+
+**Why the code comes first:** before, the owner gave the item first. A dishonest borrower could then cancel, and there was no record. Now a dishonest owner could type the code and keep the item, but then a record exists, and the borrower can report a problem.
+
+**When does the time start?** For a request for now, at the **pickup**, not at the yes. A person who asks for 30 minutes gets 30 minutes, also if the walk was long. The loan stops earlier only if another person has the item booked next. A booking for later keeps its fixed times.
 
 **Why a code:** it proves that the two people met. A simple button can be tapped by one person at home.
 
@@ -268,17 +272,19 @@ How two people should talk about the place is **still in discussion**. It is not
 
 ### Nobody typed the code: "Did you meet?"
 
-**Why:** people can forget the code. Then the item is out, but the app would think that it is free. Both people have 10 more minutes to answer, and the code still works in that time.
+**Why:** people can forget the code. Then the item is out, but the app would think that it is free. Both people have 10 more minutes to answer. In that time the code, the messages, and "Meet at another place" still work.
+
+**"Not yet, we still meet"** gives 10 new minutes for the pickup, and deletes the old answers. Each person can use it once, so an item cannot wait forever. Without this answer, an honest owner who still waits had to say "no", and that ended the pickup.
 
 | Owner says | Borrower says | Result |
 |---|---|---|
 | Anything | "Yes, I have it" | The loan starts. Nobody says this by mistake, because it makes them responsible |
-| "No, I still have it" | Not "yes" | The item is free again |
+| "No, cancel the pickup" | Not "yes" | The item is free again |
 | "Yes, I gave it" | "No, I don't have it" | An admin decides |
 | "Yes, I gave it" | No answer | The loan starts. Silence must not be a way to keep an item |
 | No answer | "No", or no answer | The item is free again |
 
-After the owner says "Yes, I gave it", the borrower cannot cancel. They must answer first.
+After the owner says "Yes, I gave it", the borrower cannot cancel or ask for more time. They must answer first.
 
 ## 11. Return
 
@@ -289,7 +295,7 @@ After the owner says "Yes, I gave it", the borrower cannot cancel. They must ans
 | The owner forgets to confirm | The borrower taps "I returned it". They can borrow again at once. After 24 hours without an objection, the loan closes | An honest borrower must not stay blocked |
 | The owner does not agree | They report a problem, and an admin decides | Only the owner knows if the item is there |
 | The item is late | Both people get an alert. The borrower cannot borrow more | |
-| Broken or lost | The loan stops until an admin decides | The app cannot know who is right |
+| Broken or lost | The loan stops until an admin decides. The admins get an alert | The app cannot know who is right, and the borrower cannot borrow until this is decided |
 | The admin says "lost" | The item leaves the list. The borrower stays blocked until an admin allows them | Before this rule, a person could lose an item and borrow again at once |
 
 The app cannot force a person to return an item. We say this openly.
@@ -309,6 +315,8 @@ The app cannot force a person to return an item. We say this openly.
 | While people think | The items stay free for this plan |
 | The late item comes back | The plan ends. Nobody moves for nothing |
 | No plan is possible | The borrower hears it one time. The app tries again each minute. At the start time it begins a normal search |
+| The item became late only now, and the next booking starts | The next borrower keeps the booking for the normal 10 minutes. The item is probably on its way back, or its owner forgot to confirm. When it is back, the code appears. If it is not back, a normal search begins |
+| The item is late for more than 10 minutes at the start, or there is a problem with it | The search begins at once. There is no reason to wait |
 | Too near to the start | The app makes no plan, because people have no time to answer |
 | Too many moves | 3 maximum. The plan with the fewest necessary yeses wins |
 | The same person is asked again and again | No. We ask for this favour one time for each booking, and never in the last 30 minutes |
@@ -333,7 +341,9 @@ There are two ways to learn about something: an alert on the phone (also when th
 | iPhone | Alerts work only after the site is on the home screen. The app shows how |
 | No internet for a time | The site connects again and loads the true state |
 
-**Each request alert starts with the place:** "At the Library? Someone needs your iron". A person who is not near can ignore it in one second.
+**Each request alert starts with the place:** "At the Library? Someone needs your iron". A person who is not near can ignore it in one second. A private item is different: its alert shows no place.
+
+**Admins** get an alert for a loan problem and for a report. It shows no names. Their bell also counts problems, reports, and suggested items. Without this, a borrower could wait for days, because no admin knew.
 
 ## 14. Privacy
 
@@ -432,7 +442,8 @@ These numbers are our choice. They are not measured. They are in `server/src/rul
 | Offer after the end | 12 hours |
 | Open offers without an alert | 3 for each person |
 | Pickup time | 10 minutes, and 10 more after "late" or a new place |
-| "Did you meet?" | 10 minutes to answer |
+| "Did you meet?" | 10 minutes to answer. "Not yet" gives 10 minutes, once for each person |
+| The next borrower waits for an item that just became late | 10 minutes |
 | Wrong codes | 5 |
 | Place suggestions | 3 for each person |
 | Loan time | 5 minutes to 12 hours |
@@ -469,6 +480,9 @@ These numbers are our choice. They are not measured. They are in `server/src/rul
 - The app does not know hostel closing times. At night, the borrower must choose "Only people who live in …".
 - A long chain needs up to 6 yeses, so it will often fail.
 - A person who reported another person can still be matched with them.
+- If the owner gives the item before they type the code, a borrower can still cancel, and there is no record.
+- The names of the two people are visible in a request for later, before the yes.
+- The app does not check that a person really lives in the hostel that they choose.
 - An admin can see the names of private items in the list of active loans. Alerts about a private item **after** the yes also show its name.
 - A person who asks and cancels again and again uses the daily alerts of the helpers.
 - **Not tested yet:** alerts on real phones, the live link, and many users at the same time.

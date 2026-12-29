@@ -106,9 +106,10 @@ Open phones get live updates: PostgreSQL tells every server who should look agai
 
 ### When people don't do their part
 
-- **Nobody typed the pickup code:** after 10 minutes the app asks both people if they met. If the borrower says yes, the loan starts. If only the owner says yes and the borrower stays silent, it starts too, so silence is not a way to keep an item. If they don't agree, an admin decides. Without any answer in 10 more minutes, the item is free again, and the app asks other people once more for the borrower.
+- **The owner types the pickup code first, and then gives the item.** So there is always a record before the item is gone. The time of a request for now also starts at that moment, not at the yes.
+- **Nobody typed the pickup code:** after 10 minutes the app asks both people if they met. If the borrower says yes, the loan starts. If only the owner says yes and the borrower stays silent, it starts too, so silence is not a way to keep an item. If they don't agree, an admin decides. If they are still on the way, each of them can ask for 10 more minutes once. Without any answer in 10 more minutes, the item is free again, and the app asks other people once more for the borrower.
 - **The owner doesn't confirm a return:** the borrower taps "I returned it". They can borrow again at once, and the loan closes after 24 hours if the owner doesn't object.
-- **Something is broken or lost:** an admin sees the full history of the loan and decides. Someone who lost an item can't borrow until an admin allows it.
+- **Something is broken or lost:** the admins get an alert, see the full history of the loan, and decide. Someone who lost an item can't borrow until an admin allows it.
 - **An item is missing from the list:** a student can suggest it. The app first shows items with almost the same name, and then an admin adds it or not. It is added for that campus only.
 - **Rude or fake requests:** anyone can report a request or a person. An admin can block and unblock people.
 
@@ -118,7 +119,7 @@ Someone who books a type ("any multimeter") gets one unit. If that unit is late,
 
 The planner only makes a proposal. The app asks every student whose booking would move and every new owner, and keeps the units free while they think. They get 10 minutes, or more if the start is far away. If everyone says yes, all moves are saved in one transaction, and PostgreSQL checks for double bookings before it accepts them. If one person says no or doesn't answer, nothing changes, and the next plan leaves that person out.
 
-A plan has at most three moves, and the planner picks the one that needs a yes from the fewest people. Nobody is asked to move for someone else twice, or within 30 minutes of their start. If there is no time or no plan, the app starts a new "need it now" search at the start time. That search always asks first too.
+A plan has at most three moves, and the planner picks the one that needs a yes from the fewest people. Nobody is asked to move for someone else twice, or within 30 minutes of their start. If there is no time or no plan, the app starts a new "need it now" search at the start time. If the item became late only a moment ago, the next person keeps the booking for 10 more minutes first, because it is probably on its way back. That search always asks first too.
 
 More detail: [`WHAT-WE-BUILT.md`](WHAT-WE-BUILT.md) has each rule, each special case, and the reason. [`TODO.md`](TODO.md) has what is not finished, and what the team still discusses.
 
