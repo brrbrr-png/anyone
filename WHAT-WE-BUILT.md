@@ -41,12 +41,18 @@ A student needs an iron, a charger, or a calculator. Today the student writes in
 
 ## 3. Sign-in
 
-The student types a college email, gets a 6-digit code, and types it. The app has no passwords.
+| When | What happens |
+|---|---|
+| **First time** | Email, a 6-digit code by email, then a password and the details below. Last, "What can you lend?" with eight common items |
+| **The next 30 days** | The phone stays signed in |
+| **After 30 days, or on another phone** | Email and password. No code |
+| **Forgot password** | Email, a new code, and a new password |
 
-A new student also gives:
+A new student gives:
 - a name
-- **their gender**, female or male. Other students never see it. The app uses it only for clothes and private items (see part 4)
-- **where they live** (a hostel, or "Not in a hostel")
+- a password of 8 characters or more
+- **their gender**, female or male. Other students never see it. The app uses it only for clothes, private items (see part 4) and hostels
+- **where they live** (a hostel, or "Not in a hostel"). Blocks 1, 2, 3, 4, 7, 8, 12, 13, 21 and 22 are for women, and the other 13 of the 23 blocks are for men. Each person sees only the blocks where they can live
 - **where they spend most of their time**: 1 to 3 places from Library, Academic Blocks 2, 4 and 5, Food Courts 1 and 2, and Student Plaza
 
 They can change the gender and both places later in Account. Accounts that are older than the gender question get it one time.
@@ -58,14 +64,22 @@ They can change the gender and both places later in Account. Accounts that are o
 | Wrong codes | 5 tries, also if they arrive at the same moment. Then the correct code does not work either |
 | Old code | It ends after 10 minutes, and it works one time |
 | The email does not go out | The student can try again at once |
-| Stolen database | It has no readable codes or sign-in keys, only fingerprints of them |
+| Wrong password | The answer is the same as for an email without an account, so nobody can find out who uses the app |
+| Many wrong passwords | 10 tries in 15 minutes for one email, also if they arrive at the same moment. A new code by email still works |
+| New password after "Forgot password" | All other phones are signed out |
+| An account from before we had passwords | "Forgot password" one time. The account and its items stay |
+| "What can you lend?" | Only a new account gets it, one time, and can skip it. Clothes are not there, because they also need a colour |
+| Someone corrects their gender | They leave a hostel that is for the other gender |
+| Stolen database | It has no readable passwords, codes or sign-in keys, only scrambled versions of them |
 | Admins | Their emails are in the server settings (`ADMIN_EMAILS`) before they join, because the app looks at this list only when a new account is made. Nobody can make themselves an admin |
 
 **Why we ask where they spend their time:** it is a hint about where a person can be, so the app knows who to ask first. Before, we asked for the usual meeting place. That tells us where they meet, not where they are.
 **Why 3 places maximum:** a person who chooses all of them tells us nothing.
 **Who sees it:** nobody. The app uses it only to choose who to ask.
 
-**Why no passwords:** students forget them, and we would have to protect them. A code also proves that the student has a college email.
+**Why a code and also a password:** the code proves one time that the student has a college email. After that, a password is quicker, and it works when our emails are slow.
+**How we protect passwords:** we store only a slow, salted scramble (scrypt), in a table of its own. Nobody can read a password, not even us.
+**Why we ask about items at the start:** without items in the list, there is nobody to ask.
 
 ## 4. My items
 
@@ -382,7 +396,7 @@ There are two ways to learn about something: an alert on the phone (also when th
 | Dismiss a report | The report is closed. The two people are still never matched |
 | Free an item | For a pickup that hangs. The borrower gets help to find another item |
 | Add or refuse a suggested item | The full campus can use it, or the student sees that it was refused |
-| Add, rename or remove a hostel | People can choose it at sign-in and for a request |
+| Add, rename or remove a hostel | People can choose it at sign-in and for a request. A new one is for women, for men, or for everyone |
 | Decide "returned" or "lost" | It closes a problem, also if nobody reported it |
 
 **Why there are no star ratings:** friends give each other good stars, and one bad star hurts a student who did nothing wrong.

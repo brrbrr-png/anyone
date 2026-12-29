@@ -22,7 +22,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. Sign in with any `@college.edu` email. The code is printed in the terminal.
+Open http://localhost:3000. Create an account with any `@college.edu` email. The code is printed in the terminal.
 
 To change the website, keep the server running, start `npm run dev` in `web/` in a second terminal, and open http://localhost:5173. It shows each change at once.
 
@@ -57,7 +57,8 @@ Open phones get live updates: PostgreSQL tells every server who should look agai
 | `src/plans.js` | Asks everyone in such a plan, and moves the bookings only if all say yes |
 | `src/worker.js` | Acts when time runs out |
 | `src/admin.js` | Reports, and what an admin can do |
-| `src/auth.js` | Sign-in with a code sent to a college email |
+| `src/auth.js`, `src/passwords.js` | Sign-in with a password. A code by email comes first, and after a forgotten password |
+| `db/hostels.js` | The hostels of the campus, and who can live in each one |
 | `src/alerts.js` | Turns events into phone alerts |
 | `src/live.js` | Tells open phones that something changed |
 | `src/api.js` | The web API |
@@ -100,7 +101,7 @@ Open phones get live updates: PostgreSQL tells every server who should look agai
 
 ### Clothes and private items
 
-- **New accounts choose female or male.** Other students never see it. We use it only for clothes and private items.
+- **New accounts choose female or male.** Other students never see it. We use it only for clothes, private items and hostels.
 - **Only women see sarees and sanitary pads.** For a blazer, a kurta, a formal shirt or formal shoes, we ask only people of the same gender, because the fit is different.
 - Clothes have a colour, and calculators and laptop chargers have a model, so nobody brings the wrong one.
 

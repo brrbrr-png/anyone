@@ -14,7 +14,6 @@ Rules for this file:
 | 3 | Sign-in email on the live link | Live link | Students cannot join without it. Judges can use the demo |
 | 4 | Race check on the live link, 20 of 20 | Live link | It proves "no double booking" on the real server |
 | 5 | Alert test on two real phones | Live link and website | We have never tested alerts on a real phone |
-| 6 | An admin adds the hostels on the live link (Account, Admin) | Live link | Until then, "Only people who live in …" does not appear |
 | 7 | 5 to 10 friends use the app without help | All | They find the unclear screens |
 | 8 | README: live link, video link, measured results | Live link | Write only numbers that we measured |
 | 9 | Project document, 2 pages | Live link | The contest asks for it |
