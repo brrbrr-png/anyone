@@ -2,9 +2,9 @@
 
 This file describes the app **as it is now**: each feature, each rule, each special case, and the reason for each decision.
 
-- Last update: 29 December 2026. All 218 server tests pass. An independent review of all rules is done, and the most important problems are fixed. The other problems are **not solved yet**: see parts 2 and 3 of `TODO.md`.
+- Last update: 29 December 2026. All 232 server tests pass. An independent review of all rules is done, and the most important problems are fixed. The other problems are **not solved yet**: see parts 2 and 3 of `TODO.md`.
 - What comes next is in `TODO.md`. When a part is finished, it moves from there to this file.
-- The short version, with the setup, is `README.md`.
+- The short version, with the setup, is `README.md`. The document for the judges is `docs/project-document.pdf`, and its source is the HTML file next to it.
 
 **Contents:** 1 The idea · 2 Words · 3 Sign-in · 4 My items · 5 Ask for an item now · 6 Nobody says yes · 7 Open requests · 8 Ask for later · 9 Meet each other · 10 Handover · 11 Return · 12 Late items and the planner · 13 Alerts · 14 Privacy · 15 Reports and admins · 16 Demo · 17 Screens and design · 18 How it is built · 19 All numbers · 20 Ideas that we rejected · 21 Known limits
 
@@ -440,6 +440,7 @@ There are two ways to learn about something: an alert on the phone (also when th
 **Two people at the same moment.** Each change locks the row of the request or booking first. The second person waits, and then sees the true state. For bookings, the database has a rule: one item cannot have two active bookings that overlap. So a mistake in our code cannot make a double booking. If two changes block each other, PostgreSQL stops one or both, and each one tries again after a short random time, so they rarely block each other again.
 
 **Timers.** Each time limit is in the database. A worker looks each second for things that are due. A restart loses nothing.
+**Always awake.** On Render, the server visits its own address every 10 minutes. **Why:** Render stops a free site after 15 minutes without a visit. Then our timers and alerts would stop too.
 
 **More servers.** They can share one database. If one stops, another continues. We tested this with two servers on one computer.
 
@@ -511,4 +512,5 @@ These numbers are our choice. They are not measured. They are in `server/src/rul
 - The app does not check that a person really lives in the hostel that they choose.
 - With only one admin, nobody can settle a problem with that admin's own loan.
 - A person who asks and cancels again and again uses the daily alerts of the helpers.
-- **Not tested yet:** alerts on real phones, the live link, and many users at the same time.
+- If nobody listed an item, nobody gets an alert. The request only shows in Open requests.
+- **Not tested yet:** many users at the same time.

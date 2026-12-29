@@ -1,0 +1,130 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Anyone? Project document</title>
+<!-- The source of project-document.pdf. Open it in Chrome and print it to PDF to make a new version. -->
+<style>
+@font-face{font-family:Wide;src:url(../web/public/fonts/special-gothic-expanded-one-400-latin.woff2)}
+@font-face{font-family:Text;src:url(../web/public/fonts/special-gothic-400-700-normal-latin-fe451db7.woff2);font-weight:400 700}
+@page{size:A4;margin:14mm 17mm 15mm;@bottom-right{content:counter(page);font:9pt Text;color:#46525f}}
+*{box-sizing:border-box}body{font:9.8pt/1.38 Text,Arial,sans-serif;color:#1c2733;margin:0}
+h1,h2{font-family:Wide,Arial,sans-serif;font-weight:400;line-height:1.1}h1{font-size:30pt;margin:0}h2{font-size:14.5pt;margin:13pt 0 4pt;break-after:avoid}h3{font-size:11pt;margin:9pt 0 2pt;break-after:avoid}
+p{margin:0 0 7pt;orphans:3;widows:3}ul{margin:0 0 7pt;padding-left:14pt}li{margin-bottom:3pt}a{color:#1F3A63}
+header{background:#1F3A63;color:#fff;padding:20pt 22pt;border-radius:10pt}header p{margin:7pt 0 0;font-size:13pt}header small{display:block;margin-top:12pt;font-size:9.5pt;line-height:1.5}header a{color:#fff}
+img{display:block;width:100%;margin:8pt 0 4pt}figure{margin:0 0 8pt;break-inside:avoid}figcaption{font-size:9pt;color:#46525f}
+table{width:100%;border-collapse:collapse;margin:3pt 0 8pt;font-size:9.3pt}th{text-align:left;border-bottom:1.5pt solid #1c2733}td{border-bottom:.6pt solid #c9d0d6}th,td{padding:3.4pt 10pt 3.4pt 0;vertical-align:top}tr{break-inside:avoid}td:first-child{width:31%;font-weight:700}.three td:first-child{width:22%}.three td{width:39%}h4{font-size:10pt;margin:8pt 0 2pt;break-after:avoid}
+</style>
+<header><h1>Anyone?</h1><p>Borrow what you need from someone on your campus, without messaging 200&nbsp;people.</p>
+<small>Project document. Dev Duel, Elan &amp; nVision 2027, IIT Hyderabad.<br>Theme: Beyond the Group Chat. Focus area: booking shared resources, without double bookings or no-shows.<br>
+Code: <a href="https://github.com/brrbrr-png/anyone">github.com/brrbrr-png/anyone</a>. The README has the demo video and the setup.<br>
+Live app: <a href="https://anyone-wxh2.onrender.com">anyone-wxh2.onrender.com</a><br>
+Demo, no account needed: <a href="https://anyone-wxh2.onrender.com/demo">anyone-wxh2.onrender.com/demo</a></small></header>
+
+<h2>1. The workflow: who uses it today, and what breaks</h2>
+<p>A student has an interview tomorrow, but no iron. Someone two doors away has one. Today, the student writes "anyone have an iron?" in the hostel WhatsApp group and waits.</p>
+<p>Students already own many things that others need: irons, calculators, chargers, tools and formal clothes. Clubs have multimeters and projectors. But there is no easy way to book them. Three groups of people are part of this:</p>
+<ul><li><b>Borrowers</b> need an item now or later.</li><li><b>Owners</b> have the item. Some look after the things of a club. They want to help, but they don't want messages all day. They also want their item back.</li><li><b>Admins</b> help when something goes wrong.</li></ul>
+<p>We counted the borrowing requests in one hostel group chat, from July 2025 to December 2026. We found <b>117 requests from 81 people</b>. Most were for tools (22), formal clothes and shoes (15) and a weighing scale (15). <b>43 of the 117 requests got no message in the group within 60 minutes.</b> Some people may have replied in private, so we don't know how many requests really failed. We used only the totals. We used no names or messages.</p>
+<h3>Why a group chat or a form is not enough</h3>
+<table class="three"><thead><tr><th></th><th>WhatsApp group or Google Form</th><th>Anyone?</th></tr></thead>
+<tr><td>Who gets the request?</td><td>Everyone. So people mute the group, or think that someone else will reply. A form waits until someone opens it</td><td>A few people who have the item. People who are probably near are asked first</td></tr>
+<tr><td>What happens after a yes?</td><td>Other people still reply, or bring an item that nobody needs now</td><td>The app tells the others that it's sorted</td></tr>
+<tr><td>Can two people get the same item?</td><td>Yes. Two people can be promised one projector for the same hour</td><td>No. The second person sees the next free time</td></tr>
+<tr><td>Who has the item now?</td><td>Nobody writes it down</td><td>The app knows who has it and when it must come back</td></tr>
+<tr><td>What if something goes wrong?</td><td>People argue in the group</td><td>The app looks for another item, or an admin decides</td></tr></table>
+<h3>Would students really switch?</h3>
+<p>We think so. A borrower needs only five taps and gets one clear answer. An owner gets at most 10 requests a day, and only for items that they have. There is nothing to install. The app is a website, and students can share its link in the same group chat. The hard part is the start, when few people have added their items. Section 5 says what we do about this.</p>
+
+<h2 style="break-before:page;margin-top:0">2. Our solution: from the request to the return</h2>
+<p>We built one workflow, and we built all of it. There are four steps:</p>
+<ol style="margin:0 0 7pt;padding-left:15pt"><li><b>Ask.</b> Choose the item, the time and the meeting place. You can also ask for later, for example "any multimeter, tomorrow from 2 to 4 pm".</li>
+<li><b>Get a yes.</b> The app first asks people who are probably near. Then it asks the rest of the campus, in groups of up to eight. It doesn't use GPS. It uses hostels, usual places and recent loans to guess who is near. The owner always decides.</li>
+<li><b>Meet.</b> Now the two people see each other's name and can chat. They don't share phone numbers. The borrower shows a 4-digit code. The owner types the code, and then gives the item. So the app knows who has it.</li>
+<li><b>Return.</b> The borrower gets a reminder 15 minutes before the end. The owner taps "I got it back". Then the app deletes the chat.</li></ol>
+<figure><img style="width:64%;margin-inline:auto" src="images/one-loan.png" alt="Five phone screens that show one loan, from the request to the pickup code"><figcaption>The real app. All people in the pictures are made up.</figcaption></figure>
+
+<h2>3. Architecture: how it works inside</h2>
+<figure><img style="width:58%;margin-inline:auto" src="images/architecture.png" alt="The website, the Node.js server with API, worker and alert sender, and PostgreSQL"></figure>
+<h3>What we store (data model)</h3>
+<table><thead><tr><th>Table</th><th>What is in it</th></tr></thead>
+<tr><td>blocks, areas, users</td><td>The campus, its hostels, the students and the admins</td></tr>
+<tr><td>item_types, items</td><td>The items that people can ask for, and who has one</td></tr>
+<tr><td>asks, pings</td><td>Each request for now, and the answer of each person we asked</td></tr>
+<tr><td>bookings</td><td>Every loan, for now or for later: its time, and its state (for example held, out, late or returned)</td></tr>
+<tr><td>plans, plan_moves</td><td>The plan for a late item, and who said yes or no</td></tr>
+<tr><td>events, deliveries</td><td>Everything that happened, and each alert that we must send</td></tr>
+<tr><td>reports, refusals</td><td>Who reported whom, and which owners said no</td></tr></table>
+<p>All loans are in one table, <b>bookings</b>. So one rule protects all of them. The <b>events</b> table shows an admin what happened. It also tells the server which alerts to send. We save each event together with its change, so the app never sends an alert for something that didn't happen.</p>
+<h3>Two people tap at the same moment (concurrency)</h3>
+<ul><li><b>One person goes first.</b> The database locks the request or booking. The second person waits for a moment, and then sees the new state.</li>
+<li><b>The database is a second guard.</b> A rule in PostgreSQL (an exclusion constraint) doesn't allow two active bookings of one item at the same time. So even a mistake in our code can't make a double booking.</li>
+<li><b>Two changes block each other (deadlock).</b> The database stops one of them, and our code tries it again.</li></ul>
+<h3>The API</h3>
+<p>The website talks to the server through 59 routes. Each route checks who you are, except for sign-in and the demo. Then it checks what you sent, and calls one function that has the rules. A change is saved completely or not at all. Each error has a code and a simple sentence, such as "Someone has it at that time".</p>
+<h3>When something fails</h3>
+<p>All timers and all waiting alerts are in the database. So nothing is forgotten when the server restarts. If an alert fails, the app tries again after 5, 20 and 60 seconds. We can run more than one server. If one stops, another one does its work.</p>
+<h3>Safety and privacy</h3>
+<ul><li>Only people with a college email can join. We send a code to check the email.</li>
+<li>We never store passwords, codes or sign-in keys as plain text. We store only hashes, and nobody can read a password from its hash.</li>
+<li>The app limits wrong codes, wrong passwords and too many tries.</li>
+<li>User text never becomes part of a database command. An admin sees only their own campus.</li></ul>
+<h3>What we used, and why</h3>
+<p>The website uses <b>React and Vite</b>. The server uses <b>Node.js and Express</b>. The database is <b>PostgreSQL</b>. We write JavaScript on both sides, so we need only one language. PostgreSQL also does the locks, the list of jobs and the live updates, so we need no extra tools for them. We wrote the backend ourselves. The code is in small files, one for each part, such as <code>asks.js</code>, <code>bookings.js</code> and <code>planner.js</code>. One server runs the website and the API, and it has one database. The server must always be on, because it runs the timers. So it visits its own address every 10 minutes, and the host doesn't put it to sleep.</p>
+
+<h2>4. The messy parts</h2>
+<h3>Double bookings, race conditions, and duplicate or fake entries</h3>
+<table><thead><tr><th>Problem</th><th>What the app does</th></tr></thead>
+<tr><td>Three people say yes together</td><td>One person gets the request. The others see "Sorted". You can try this in the demo with one button</td></tr>
+<tr><td>Two people book the same time</td><td>One gets it. The other sees the next free time</td></tr>
+<tr><td>Someone taps "Ask" ten times</td><td>The app makes only one request. Each person can have one open request</td></tr>
+<tr><td>Someone books everything</td><td>Each person can have at most 3 waiting bookings, 3 open offers and 30 items</td></tr>
+<tr><td>Someone adds fake items to find out who is where</td><td>The app shows no names before a yes</td></tr>
+<tr><td>One item is added with two names</td><td>The app first shows items with a similar name. An admin checks each new item</td></tr></table>
+<h3>Trust between strangers, spam, abuse, and admin overrides</h3>
+<table><thead><tr><th>Problem</th><th>What the app does</th></tr></thead>
+<tr><td>There is no proof of who took the item</td><td>The owner types the code before giving the item. If nobody typed it, the app asks both people "did you meet?"</td></tr>
+<tr><td>The two people disagree, or the item is broken or lost</td><td>The loan stops. An admin sees what happened and decides. A person who lost an item can't borrow until an admin allows it</td></tr>
+<tr><td>Rude or fake requests</td><td>Anyone can report them. The app never matches these two people again</td></tr>
+<tr><td>An admin must help</td><td>An admin can block a person, make an item free again, close a loan, and change items and hostels. If a helper is blocked, the app finds another helper</td></tr>
+<tr><td>The problem is about an admin</td><td>A different admin must decide</td></tr>
+<tr><td>Private items and clothes</td><td>An alert never names a private item. Only people who agreed to help with private items are asked. The app uses gender only for clothes, private items and hostels. It never shows it</td></tr></table>
+<p>We have no star ratings. Friends give each other good stars, and one bad star can hurt a student who did nothing wrong.</p>
+<h3>Notifications, no-shows, and people who don't respond</h3>
+<table><thead><tr><th>Problem</th><th>What the app does</th></tr></thead>
+<tr><td>People don't open the app</td><td>They get an alert on the phone, even when the site is closed. (On an iPhone, they must first add the site to the home screen.) The alert starts with the place: "At the Library? Someone needs your iron". If you are not there, you can ignore it</td></tr>
+<tr><td>Too many alerts</td><td>At most 10 requests a day for each person. You can also turn on "Quiet" or "I'm away"</td></tr>
+<tr><td>Nobody answers</td><td>After 2 minutes, the app asks the next group. Then the request stays open, and the app looks for new people every 15 minutes. After 2 hours, it asks "do you still need it?"</td></tr>
+<tr><td>One person doesn't come</td><td>The app waits 10 minutes, and then asks both people if they met. If nobody answers in 10 more minutes, the item is free again, and the app asks other people</td></tr>
+<tr><td>The owner said yes long ago</td><td>2 hours before the start, the app asks "is this still OK?" If there is no answer, it looks for a second option</td></tr>
+<tr><td>The owner forgets to confirm the return</td><td>The borrower taps "I returned it". The loan closes after 24 hours if the owner doesn't disagree</td></tr>
+<tr><td>The item is late</td><td>Both people get an alert. The borrower can't borrow anything else</td></tr></table>
+<figure><img style="width:58%;margin-inline:auto" src="images/messy-cases.png" alt="Four phone screens: sorted, two questions about a late cable, and the admin page"></figure>
+<h3 style="break-before:page;margin-top:0">The hardest case: the item is late, and someone else needs it next</h3>
+<p>Asha booked cable A for 2 pm, but it didn't come back. Ravi has booked cable B. Cable C is free, but only for one hour. That is too short for Asha, but long enough for Ravi.</p>
+<figure><img style="width:76%;margin-inline:auto" src="images/rescue-plan.png" alt="Before: cable A is late. After: Ravi has cable C and Asha has cable B"></figure>
+<p>So the app makes a plan: Ravi takes cable C, and Asha takes cable B. It always looks for the plan that needs the fewest people, with at most three moves. Then it asks everyone in the plan. <b>Nothing changes until all of them say yes.</b> If one person says no or doesn't answer, the app looks for a plan without that person. If there is no plan, the app starts a normal search when the booking begins.</p>
+
+<h2>5. Partial use, misuse, and admin overrides</h2>
+<table class="three"><thead><tr><th>Case</th><th>What we did</th><th>What is still a problem</th></tr></thead>
+<tr><td>Only part of the campus uses the app</td><td>One owner and one borrower are enough for a loan. We ask new students what they can lend. "Open requests" shows everyone what people need. So you can help even if you never added your item</td><td>If nobody added the item, nobody gets an alert. Someone must open the page</td></tr>
+<tr><td>Someone misuses it</td><td>We have limits, blocks and reports. We show no names before a yes</td><td>A person can ask and cancel many times. This can use up the 10 daily requests of the helpers. We have not fixed this yet</td></tr>
+<tr><td>An admin must step in</td><td>An admin can make an item free, close a loan and block a person</td><td>Nobody can decide their own case. So each campus needs two admins or more</td></tr></table>
+
+<h2>6. Easy to use, without instructions</h2>
+<figure><img style="width:66%;margin-inline:auto" src="images/screen-sizes.png" alt="The first page on a computer and on a phone that is 320 pixels wide"><figcaption>The first page on a computer, and on a phone that is only 320 pixels wide.</figcaption></figure>
+<ul><li><b>It works on small and big screens.</b> We opened 11 pages in 5 screen sizes. No page moves sideways.</li>
+<li><b>One step at a time.</b> Each screen has one main button, pictures of the items and simple words. A small bus on the loan page shows the next step.</li>
+<li><b>It works without a mouse.</b> We sent a full request with only the keyboard. All buttons and fields on these pages have a label for screen readers. We have not tested a real screen reader yet.</li>
+<li><b>Old alerts still help.</b> If you open an old alert, the page says what happened, such as "They don't need it any more".</li>
+<li><b>It is easy to try.</b> The demo has five phones and made-up students. A card tells you what to tap next.</li></ul>
+
+<h2>7. What we tested</h2>
+<p>We tested the live site ourselves. We ran the other tests on our own computer on 29 December 2026.</p>
+<table><thead><tr><th>Test</th><th>Result</th></tr></thead>
+<tr><td>Our team used the live site</td><td>It worked as expected</td></tr>
+<tr><td>Automatic tests of the server</td><td>232 of 232 pass</td></tr>
+<tr><td>20 people book the same time together</td><td>Only one person gets it</td></tr>
+<tr><td>Three people say yes together. We did this 20 times</td><td>Only one person got it, 20 of 20 times</td></tr>
+<tr><td>We stop one of two servers during a request</td><td>The other server finishes the work</td></tr>
+<tr><td>We compare our planner with a program that tries every possible plan</td><td>Same result in all 500 random cases</td></tr></table>
+
+<h2>8. AI tools and credits</h2>
+<p>We used Claude Code for planning, code, tests, design, drawings, the README and this document. We used ChatGPT to compare ideas. We used Codex to find weak points in the ideas and to rank them. The app itself has no AI. The README lists every library, font and design source that we used.</p>
+</html>
