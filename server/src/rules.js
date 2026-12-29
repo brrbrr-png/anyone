@@ -1,9 +1,21 @@
 // The numbers and checks that every part of the app shares.
 export const ROUND_SECONDS = 120;   // how long a group has before the next one is asked
 export const COLLECT_SECONDS = 600; // how long an item is kept for someone
+export const NEAR_HOURS = 2;          // someone who was at the meeting place this recently is asked first
+export const MAX_SPOTS = 3;           // places where someone spends most of their time. With all of them, the answer says nothing
+export const HANDOVER_SECONDS = 600;  // how long both people have to answer "did you hand it over?"
 export const MAX_ROUNDS = 4;
+export const QUIET_SECONDS = 7200;   // how long a request waits before we ask "do you still need it?"
+export const STILL_SECONDS = 1800;   // how long the borrower has to answer that
+export const AGAIN_SECONDS = 900;    // how often a waiting request looks for people who were not asked yet
+export const OFFER_SECONDS = 900;    // how long a late yes waits for the borrower
+export const LATE_OFFER_HOURS = 12;  // how long after its end a request can still get an offer
+export const MAX_OFFERS = 3;         // open requests that one person can answer at the same time without being asked
 export const DAILY_ASKS = 10;       // nobody is asked more often than this in one day
+export const MAX_SUGGESTIONS = 3;    // new items that one person can have waiting for the admin
 export const MAX_WRONG_CODES = 5;
+export const MAX_PLACES = 3;         // how often one person can suggest another meeting place for one booking
+export const LATE_MINUTES = 10;      // how much longer the pickup waits after "10 minutes late" or a new place
 export const MAX_UPCOMING = 3;      // bookings one person can have waiting
 export const START_REMIND_MINUTES = 30; // how long before a booking starts we remind both people
 export const ANSWER_MINUTES = 10;   // the least time someone gets to answer a request or a plan

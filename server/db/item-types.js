@@ -1,5 +1,5 @@
 // Every kind of item that people can list or ask for, in six groups. The website draws a picture for each one.
-const GROUPS = {
+export const GROUPS = {
   study: ['Scientific calculator', 'Drafter', 'Textbook', 'Stapler', 'Drawing board'],
   electronics: ['Laptop charger', 'Type-C charger', 'Headphones', 'Multimeter', 'Extension board', 'HDMI cable', 'Projector'],
   clothing: ['Lab coat', 'Blazer', 'Formal shirt', 'Formal shoes', 'Tie', 'Raincoat'],
@@ -24,5 +24,5 @@ export const ITEM_TYPES = Object.entries(GROUPS).flatMap(([group, names]) => nam
 export async function addAllItemTypes(db) {
   for (const { name, group, models, discreet, consumable } of ITEM_TYPES)
     await db.query(`INSERT INTO item_types (name, group_name, models, discreet, consumable) VALUES ($1, $2, $3, $4, $5)
-                    ON CONFLICT (name) DO UPDATE SET group_name = $2, models = $3`, [name, group, models, discreet, consumable]);
+                    ON CONFLICT (name) WHERE block_id IS NULL DO UPDATE SET group_name = $2, models = $3`, [name, group, models, discreet, consumable]);
 }

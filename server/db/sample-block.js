@@ -22,13 +22,13 @@ const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 // The kinds without a share above. About one student in eight has each of them.
 const OTHERS = ITEM_TYPES.filter(({ name }) => !TYPES.some(([type]) => type === name)).map(({ name }) => [name, 0.12]);
-const PLACES = ['Library, main door', 'Canteen, near the counter', 'Block 14, main door', 'Main gate, inside'];
+const PLACES = ['Library', 'Academic Block 2', 'Academic Block 4', 'Academic Block 5', 'Food Court 1', 'Food Court 2', 'Student Plaza'];
 const NOTES = ['Works well', 'A little old, but it works', 'Please keep it dry', '', '', ''];
 
 export async function addItemTypes(db) {
   for (const [type, , discreet = false, consumable = false] of TYPES)
     await db.query(`INSERT INTO item_types (name, discreet, consumable) VALUES ($1, $2, $3)
-                    ON CONFLICT (name) DO NOTHING`, [type, discreet, consumable]);
+                    ON CONFLICT (name) WHERE block_id IS NULL DO NOTHING`, [type, discreet, consumable]);
   await addAllItemTypes(db);
 }
 
@@ -37,7 +37,7 @@ export function createSampleBlock(pool, { name = 'Sample Block', students = 120,
     const { rows: [block] } = await db.query('INSERT INTO blocks (name, speedup, demo) VALUES ($1, $2, true) RETURNING *', [name, speedup]);
 
     await addItemTypes(db);
-    const { rows: types } = await db.query('SELECT * FROM item_types');
+    const { rows: types } = await db.query('SELECT * FROM item_types WHERE block_id IS NULL');
     const typeId = (type) => types.find((t) => t.name === type).id;
 
     // Rooms run 101-110, 201-210 and so on. The first student is the block's admin.
@@ -52,7 +52,12 @@ export function createSampleBlock(pool, { name = 'Sample Block', students = 120,
       [block.id, people.map((p) => p.name), people.map((p) => p.room), people.map((p) => p.email),
         people.map((p) => p.role), people.map((p) => p.discreet)]);
 
-    await db.query('UPDATE users SET place = ($2::text[])[1 + id % $3] WHERE block_id = $1', [block.id, PLACES, PLACES.length]);
+    await db.query('UPDATE users SET spots = ARRAY[($2::text[])[1 + id % $3], ($2::text[])[1 + (id + 3) % $3]] WHERE block_id = $1', [block.id, PLACES, PLACES.length]);
+
+    // The first four live in the same hostel, and the next one does not. The demo shows these five.
+    const { rows: areas } = await db.query(`INSERT INTO areas (block_id, name) VALUES ($1, 'Block 14'), ($1, 'Block 15') RETURNING id`, [block.id]);
+    await db.query('UPDATE users u SET area_id = x.area FROM unnest($1::int[], $2::int[]) x(id, area) WHERE u.id = x.id',
+      [users.map((u) => u.id), users.map((u, i) => areas[i < 4 ? 0 : i % 2 ? 0 : 1].id)]);
 
     const items = [];
     for (const user of users)
