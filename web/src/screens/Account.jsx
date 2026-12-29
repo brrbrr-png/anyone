@@ -5,7 +5,7 @@ import { useAction, useData } from '../data.jsx';
 import { day, lower } from '../format.js';
 import { alertState, turnOff, turnOn } from '../push.js';
 import { go } from '../router.js';
-import { AreaField, Choices, Field, Go, Page, Problem, Row, SPOTS_WHY, SpotChoices, Switch } from '../ui.jsx';
+import { AreaField, Choices, Field, Go, Page, Pin, Problem, Row, SPOTS_WHY, SpotChoices, Switch } from '../ui.jsx';
 
 const ALERT_WORDS = {
   on: 'We tell you when someone needs your item', off: 'Turn this on to get a yes quickly',
