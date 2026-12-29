@@ -2,7 +2,7 @@
 
 This file describes the app **as it is now**: each feature, each rule, each special case, and the reason for each decision.
 
-- Last update: 29 December 2026. All 209 server tests pass. An independent review of all rules is done, and the most important problems are fixed. The other problems are **not solved yet**: see parts 2 and 3 of `TODO.md`.
+- Last update: 29 December 2026. All 218 server tests pass. An independent review of all rules is done, and the most important problems are fixed. The other problems are **not solved yet**: see parts 2 and 3 of `TODO.md`.
 - What comes next is in `TODO.md`. When a part is finished, it moves from there to this file.
 - The short version, with the setup, is `README.md`.
 
@@ -45,10 +45,11 @@ The student types a college email, gets a 6-digit code, and types it. The app ha
 
 A new student also gives:
 - a name
+- **their gender**, female or male. Other students never see it. The app uses it only for clothes and private items (see part 4)
 - **where they live** (a hostel, or "Not in a hostel")
 - **where they spend most of their time**: 1 to 3 places from Library, Academic Blocks 2, 4 and 5, Food Courts 1 and 2, and Student Plaza
 
-They can change both places later in Account.
+They can change the gender and both places later in Account. Accounts that are older than the gender question get it one time.
 
 | Case | What the app does |
 |---|---|
@@ -68,11 +69,12 @@ They can change both places later in Account.
 
 ## 4. My items
 
-A student lists the items that they can lend. The list has 32 types in six groups: Study, Electronics, Clothing, Sports, Room, and Care. A campus can add more.
+A student lists the items that they can lend. The list has 34 types in six groups: Study, Electronics, Clothing, Sports, Room, and Care. A campus can add more.
 
 | Part | Rule | Reason |
 |---|---|---|
-| Model | Optional, for example "Casio fx-991EX" | Not each calculator is suitable |
+| Model | Calculator: Casio fx-991ES Plus or fx-991EX. Laptop charger: Type-C or MacBook. "Another one" is possible too | Not each calculator is suitable |
+| Colour | Blazer, kurta, saree, formal shirt and formal shoes have a colour from a list. The most usual colours are on top | A black blazer and a blue one are not the same |
 | Description | Optional, 80 characters maximum | People must be able to say "round pin", but a long text does not fit in an alert |
 | "People can ask for later" | The owner turns this on for each item | Some owners want to help only now |
 | "They can keep it" | The owner gives the item away. Nothing comes back | The owner knows best if they want it back |
@@ -80,6 +82,9 @@ A student lists the items that they can lend. The list has 32 types in six group
 
 | Case | What the app does |
 |---|---|
+| Saree, sanitary pad | Only women see them, lend them, or get a request for them |
+| Blazer, kurta, formal shirt, formal shoes | Everyone sees them, but the app asks only people of the same gender, because the fit is different |
+| Lab coat, tie, raincoat | No difference |
 | Sanitary pads | The app always treats them as given away. There is no time and no return |
 | "They can keep it" is on | Nobody can ask for that item for later, because it can be gone by then |
 | The item was given away | It leaves the list of the owner automatically |
@@ -231,12 +236,15 @@ The borrower chooses a day and a time, up to 14 days ahead and 12 hours maximum.
 
 Before the yes, nobody sees a name: the borrower reads "We asked the owner", and the owner reads "Someone wants your iron". After the yes, both people see the name, the place, and the time limit.
 
-- **Ready messages:** "I am on my way", "I am here", "I am 10 minutes late", and "I am coming to return it". Both people see all messages in order, also their own. After the pickup, the list starts empty again, because "I am here" from the pickup means nothing for the return.
+- **A chat:** both people type what they want, from the yes until the item is back. There are quick messages too: "I am on my way", "I am here", "I am 10 minutes late", and "I am coming to return it". A line shows when the item was picked up.
+- **The messages are deleted when the loan ends.** They stay only while a report or a problem is open, and an admin decides about it. The page tells people this.
 - **"Meet at another place":** one person suggests a place. The old place stays until the other person agrees.
 
 | Case | What the app does | Reason |
 |---|---|---|
-| The same message two times | Refused. Each message works once for each person | It stops spam |
+| The same quick message two times | Refused. Each one works once for each person | "10 minutes late" must not work again and again |
+| Too many typed messages | 12 in one minute, 200 for one booking, 300 characters each | It stops spam |
+| The loan moves to another owner | The new owner does not see the old messages | They were for another person |
 | "I am 10 minutes late" | The pickup waits 10 more minutes | The borrower must not lose the item on the way |
 | A new place is agreed | The pickup also waits 10 more minutes | The walk can be longer |
 | Many suggestions | 3 for each person | It stops an endless discussion |
@@ -245,7 +253,6 @@ Before the yes, nobody sees a name: the borrower reads "We asked the owner", and
 | The owner says yes, but writes a different place | The match uses the new place. The borrower can then suggest another one, or cancel | |
 
 **No phone numbers.** A person cannot take a number back, and what occurs in another app cannot be reported here.
-How two people should talk about the place is **still in discussion**. It is not decided.
 
 ## 10. Handover
 
@@ -350,9 +357,11 @@ There are two ways to learn about something: an alert on the phone (also when th
 | Rule | Reason |
 |---|---|
 | No names before a yes: not in a request, a booking for later, a plan, or the list of items | Without this rule, a person with fake items can learn who is where |
-| Private items: only people who turned on "Private requests" are asked | Not each person wants this question |
+| Private items: only women who turned on "Private requests" are asked | Not each person wants this question |
 | An alert never names or describes a private item. Before the yes it says "a private item" and shows no place. After the yes it says "your item" or "the item", with the meeting place | Other people can see the phone |
 | The admin also sees only "Private item" | They can settle a problem without knowing what it is |
+| Other students never see the gender of a person | It is private, and we need it only to choose whom to ask |
+| Messages are deleted when the loan ends. An admin reads them only after a report or a problem | We keep only what we need |
 | The app has no GPS and says that it does not know where people are | A closed website cannot read the position, and people do not want this |
 | Descriptions are only shown, never followed or searched | A person decides if the item is suitable |
 | Demo data is made up | We do not use data of real students |
@@ -382,7 +391,7 @@ There are two ways to learn about something: an alert on the phone (also when th
 
 `/demo` needs no account. Each visitor gets a private campus with made-up students, and sees **five phones**: the borrower, three helpers, and the admin.
 
-- A yellow card tells each step, and has a button "Do it for me".
+- A gold card tells each step, and has a button "Do it for me".
 - Special buttons: "All three say yes at once", "Nobody answers for 2 hours", and "Make an item late".
 - After "All three say yes at once", the winner's phone opens the page with the box for the code.
 - The timers run 4 times faster, also the time to answer a booking for later. 12 times was too fast to read.
@@ -393,7 +402,7 @@ There are two ways to learn about something: an alert on the phone (also when th
 
 - **Tabs:** Borrow, Activity, My items, Account. The bell shows what waits for an answer.
 - **After a yes:** a backpack hands over the item. Then a bus route shows the stops: yes, pickup, and return.
-- **Look:** white background, strong black lines, drawings like stickers, and one colour for each group. The style of react.gg inspired us. All drawings are our own.
+- **Look:** white pages with dark ink lines, calm colours only in the pictures, and gold for the most important thing on a page. The drawings look like stickers, and the style of react.gg inspired them. All drawings are our own.
 - **Phone first**, with one main button on each screen. There is also a computer layout.
 - **Accessible:** made for keyboard and screen reader use, and it respects "less motion". We did not test it with a real screen reader yet.
 - **Each button must work.** If a page opens from an old alert, it explains what occurred, and never shows an empty page.

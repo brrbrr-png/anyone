@@ -91,11 +91,18 @@ Open phones get live updates: PostgreSQL tells every server who should look agai
 - **"Sorted" means that the borrower really has one.** If the request was cancelled or ended, the helper sees that instead.
 - **The owner decides if an item comes back.** With "They can keep it", there is no return time, and the item leaves their list after the handover.
 
-### Finding each other without a chat or phone numbers
+### Finding each other without phone numbers
 
-- **Ready-made messages** after the yes: "I am on my way", "I am here", "I am 10 minutes late" (this also gives 10 more minutes). Each works once per person and booking, so nobody can send spam.
+- **A small chat** opens after the yes and stays until the item is back. People type their own words, or tap a quick message: "I am on my way", "I am here", "I am 10 minutes late" (this also gives 10 more minutes). A limit for each minute and each booking stops spam.
+- **The messages are deleted when the loan ends.** They stay only while a report or a problem is open. Then an admin can read them, and they are deleted after the decision.
 - **"Meet at another place"** asks the other person. The old place stays until they agree.
 - We chose this instead of phone numbers, because a person cannot take a number back.
+
+### Clothes and private items
+
+- **New accounts choose female or male.** Other students never see it. We use it only for clothes and private items.
+- **Only women see sarees and sanitary pads.** For a blazer, a kurta, a formal shirt or formal shoes, we ask only people of the same gender, because the fit is different.
+- Clothes have a colour, and calculators and laptop chargers have a model, so nobody brings the wrong one.
 
 ### Nobody is booked or moved without a yes
 
@@ -136,7 +143,7 @@ More detail: [`WHAT-WE-BUILT.md`](WHAT-WE-BUILT.md) has each rule, each special 
 
 ## Built with
 
-The website uses [React](https://react.dev), [Vite](https://vite.dev) and [GSAP](https://gsap.com) (animation), and the typefaces [Dela Gothic One](https://github.com/syakuzen/DelaGothic) and [Special Gothic](https://github.com/alistairmccready/Special-Gothic) (SIL Open Font License). A few line icons come from [Lucide](https://lucide.dev). The style of the drawings is inspired by [react.gg](https://react.gg). We made all the pictures ourselves with code, and copied none.
+The website uses [React](https://react.dev), [Vite](https://vite.dev) and [GSAP](https://gsap.com) (animation), and the typefaces [Special Gothic Expanded One](https://fonts.google.com/specimen/Special+Gothic+Expanded+One) and [Special Gothic](https://github.com/alistairmccready/Special-Gothic) (SIL Open Font License). A few line icons come from [Lucide](https://lucide.dev). The style of the drawings is inspired by [react.gg](https://react.gg). We made all the pictures ourselves with code, and copied none.
 
 The server uses Node.js and PostgreSQL, with [Express](https://expressjs.com) (web server), [node-postgres](https://node-postgres.com) (database), [Nodemailer](https://nodemailer.com) (email), [web-push](https://github.com/web-push-libs/web-push) (alerts) and [embedded-postgres](https://github.com/leinelissen/embedded-postgres) (development and tests).
 

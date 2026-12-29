@@ -70,21 +70,10 @@ Rules for this file:
 | 7 | Who are the admins? The app does not let an admin decide about themselves, so with only one admin nobody can settle that admin's own problem | Two admins minimum |
 | 8 | The map places are in the code. Must an admin be able to change them? | Not for this contest |
 
-### A small chat between the borrower and the owner
-**Why we think about it:** ready messages cannot solve "I am at the other gate", or a disagreement about the place.
-
-**The proposal:**
-- Text only, 200 characters for each message, only for the two people of one loan.
-- It opens after the yes, and closes after the return.
-- "Meet at another place" stays a separate button. The chat never changes the official place.
-- No phone numbers, because a person cannot take a number back.
-- A Report button. The admin reads only the chats that people report, and the app tells people this.
-
-**Questions for the team:**
-- Does each member agree to have a chat? Our first plan said "no chat". The contest rules, as we noted them, do not forbid it.
-- Who reads the reports?
-- How long do we keep the messages?
-- If the owner says yes with a different place, must the borrower accept that place before the match is final? This question is important with or without a chat.
+### Chat and gender: decided and built (29 December)
+- The chat is part of the app now: from the yes until the item is back, and then the messages are deleted.
+- New accounts choose female or male. Part 4 of `WHAT-WE-BUILT.md` explains which items use it.
+- **Still open:** a person cannot ask for a friend of the other gender. For now, that friend must ask.
 
 ### Where should the app look?
 **Now:** the borrower chooses the full campus, or only the people who live in one hostel. For the full campus, the app asks near people first.
@@ -98,15 +87,5 @@ Rules for this file:
 - Who is "at the Library"? The app knows only who said that they spend most of their time there, and who asked or met there in the last 2 hours.
 - Are the chosen places the only places, or only the first ones? If nobody there says yes, does the app continue with the full campus, or does it ask the borrower?
 - Is the meeting place enough? It already decides who is asked first, so a second list of places can confuse people.
-
-### Items that depend on gender
-**Why we think about it:** some items are for one gender, for example sanitary pads, or some clothes. A person can feel uncomfortable when they ask or get the request, and the wrong type of clothes helps nobody.
-**Now:** the app does not ask for gender. Sanitary pads are a private item: only people who turned on "Private requests" get the question, and no alert names the item. For clothes, the borrower can write the size and type in the description.
-
-**Questions for the team:**
-- Is the private setting enough for sanitary pads, or do we need more?
-- For clothes, is it enough to add a type to the item, for example "men's", "women's" or "any"? Then we do not need the gender of a person.
-- If we ask for gender, it is private data. Who sees it, can a person refuse to answer, and what options are there?
-- Can a person ask for another person, for example for a friend? If yes, we must not block a request because of gender.
 
 If there is little time, do part 1 only. A finished submission is worth more than one more rule.
