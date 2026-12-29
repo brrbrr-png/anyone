@@ -79,7 +79,7 @@ export default function Demo() {
   if (!data) return (
     <main className="demo intro">
       <h1>Try Anyone? with four phones</h1>
-      <p className="lead">You get your own practice campus with made-up students. You control the phone of the person who asks and the phones of three people who can help. A yellow card tells you each step. Time runs 4 times faster, so 2 minutes become 30 seconds.</p>
+      <p className="lead">You get your own practice campus with made-up students. You control the phone of the person who asks and the phones of three people who can help. The gold card tells you each step. Time runs 4 times faster, so 2 minutes become 30 seconds.</p>
       <Problem error={problem} />
       <Go onClick={start} disabled={busy}>{busy ? 'Making your campus…' : 'Start the demo'}</Go>
       <button type="button" className="text" onClick={() => go('/')}>Back to sign in</button>

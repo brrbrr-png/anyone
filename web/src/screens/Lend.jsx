@@ -1,9 +1,9 @@
 // Everything that waits for my yes or no.
 import { useEffect, useState } from 'react';
 import { Drawing } from '../art/Scene.jsx';
-import { pictureOf, placeText, readPlace } from '../catalog.js';
+import { fullName, pictureOf, placeText, readPlace } from '../catalog.js';
 import { countOf, useAction, useData, waitingForMe } from '../data.jsx';
-import { an, lower, nowFor, placeName, span, thePlace, time } from '../format.js';
+import { an, lower, nowFor, placeName, span, thePlace, time, timeIn } from '../format.js';
 import { go } from '../router.js';
 import { Facts, Go, ItemStage, Page, Pin, PlaceFields, Problem, Quote, Row, Sticker, TextButton, usePlaceMap } from '../ui.jsx';
 
@@ -31,7 +31,7 @@ export function Alerts() {
       {waiting.mine.map((ask) => <section key={ask.id}><h2>Your request</h2>
         <Row to="/request" picture={<Sticker item={ask.item} />} title={ask.offers.length ? `${ask.offers[0].person} has ${an(ask.item)} for you` : `Do you still need ${an(ask.item)}?`} note="Please answer" /></section>)}
       {waiting.pickups.length > 0 && <section><h2>Did you meet?</h2>
-        {waiting.pickups.map((b) => <Row key={b.id} to={`/booking/${b.id}`} picture={<Sticker item={b.item} />} note={`Please answer by ${time(b.collectBy)}`}
+        {waiting.pickups.map((b) => <Row key={b.id} to={`/booking/${b.id}`} picture={<Sticker item={b.item} />} note={`Please answer by ${timeIn(b.collectBy)}`}
           title={home.lending.includes(b) ? `Did you give ${b.person} your ${lower(b.item)}?` : `Do you have ${b.person}’s ${lower(b.item)}?`} />)}
       </section>}
       {waiting.asks.length > 0 && <section className="stack"><h2>They need your item now</h2>
@@ -43,7 +43,7 @@ export function Alerts() {
         {waiting.plans.map((p) => (
           <Card key={`${p.planId}-${p.bookingId}-${p.role}`} item={p.item} note={p.role === 'borrower' ? p.itemNote : p.note}
             title={p.role === 'owner' ? `Can you lend your ${lower(p.item)} to a student?` : p.toHelpSomeone ? `Take another ${lower(p.item)}, so another student can have yours?` : `Your ${lower(p.item)} is not available. Take another one?`}
-            text={`${span(p.starts, p.ends)}.${p.model ? ` ${p.model}.` : ''} Please answer by ${time(p.answerBy)}.`}>
+            text={`${span(p.starts, p.ends)}.${p.model ? ` ${p.model}.` : ''} Please answer by ${timeIn(p.answerBy)}.`}>
             <Go disabled={busy} onClick={() => answer(p, true)}>Yes</Go><Go plain disabled={busy} onClick={() => answer(p, false)}>No</Go></Card>))}
       </section>}
       {waiting.bookings.length > 0 && <section><h2>Requests for later</h2>
@@ -73,7 +73,7 @@ export function OpenRequests() {
       <Problem error={problem} />
       {!list && !problem && <p className="empty" role="status">Loading…</p>}
       <div className="stack">{list?.map((a) => (a.mine === 'offered'
-        ? <Row key={a.id} to={`/help/${a.id}`} picture={<Sticker item={a.item} />} title={a.item} note="You offered yours. We wait for their answer" />
+        ? <Row key={a.id} to={`/help/${a.id}`} picture={<Sticker item={a.item} />} title={fullName(a)} note="You offered yours. We wait for their answer" />
         : <Card key={a.id} item={a.item} title={`${a.place ? `At ${thePlace(placeName(a.place))}: ` : ''}${a.item}`} note={a.note}
           text={`${nowFor(a)}.${a.model ? ` ${a.model}.` : ''} Asked at ${time(a.askedAt)}.`}>
           <Go onClick={() => go(`/help/${a.id}/place`)}>I have this</Go><Go plain onClick={() => go(`/help/${a.id}`)}>See more</Go></Card>))}</div>
@@ -116,7 +116,7 @@ export function Help({ id, start }) {
   return (
     <Page id="lend" back={notAsked ? '/needs' : '/alerts'} title={notAsked ? `Can you lend ${an(ask.item)}?` : ended ? `Someone needed your ${lower(ask.item)}` : question(ask)} stage={<ItemStage item={ask.item} />} above={ask.listed !== false && <p className="badge yes">You listed this</p>}
       lead={ended ? 'Nobody lent them one, and the request ended. If you can help, we ask if they still need it.' : ''}>
-      <Facts rows={[['Item', ask.model ?? ask.item], ['When', ended ? '' : nowFor(ask)], ['Asked at', ask.quiet && time(ask.sentAt)], ['Meet at', ask.place]]} />
+      <Facts rows={[['Item', fullName(ask)], ['When', ended ? '' : nowFor(ask)], ['Asked at', ask.quiet && time(ask.sentAt)], ['Meet at', ask.place]]} />
       <Quote>{ask.note}</Quote>
       <p className="empty">{ask.keep && 'They can keep it, so it does not come back. '}{notAsked ? 'You see the name after they take your offer.' : 'You see the name after you say yes.'} {ask.reason}</p>
       <TextButton onClick={() => go(`/report-request/${ask.id}`)}>Report this request</TextButton>

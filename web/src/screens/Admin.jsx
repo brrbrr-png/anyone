@@ -6,7 +6,7 @@ import { lower, span, time } from '../format.js';
 import { Field, Go, Page, Problem, Row, SureButton } from '../ui.jsx';
 
 const STATUS = { disputed: 'Problem', late: 'Late', out: 'With the borrower', held: 'Waiting for pickup' };
-const EVENT = { asked: 'Asked', offer_taken: 'Took a late offer', message: 'Message', place_asked: 'Suggested another place', place_agreed: 'Agreed to the new place', place_kept: 'Kept the old place', handover_asked: 'Asked both if they met', still_meeting: 'Needs more time to meet', says_gave: 'Owner says they gave it', says_not_got: 'Borrower says they do not have it', accepted: 'Said yes', booked: 'Booked', confirmed: 'Owner said yes', out: 'Handed over', due_soon: 'Reminder sent', late: 'Became late', says_returned: 'Borrower says it is back',
+const EVENT = { asked: 'Asked', offer_taken: 'Took a late offer', message: 'wrote', place_asked: 'Suggested another place', place_agreed: 'Agreed to the new place', place_kept: 'Kept the old place', handover_asked: 'Asked both if they met', still_meeting: 'Needs more time to meet', says_gave: 'Owner says they gave it', says_not_got: 'Borrower says they do not have it', accepted: 'Said yes', booked: 'Booked', confirmed: 'Owner said yes', out: 'Handed over', due_soon: 'Reminder sent', late: 'Became late', says_returned: 'Borrower says it is back',
   disputed: 'Problem reported', at_risk: 'At risk, the item is late', refused: 'Owner can’t', moved: 'Moved to another item', starts_soon: 'Reminder sent', check: 'Asked the owner again', unsure: 'Owner did not answer' };
 
 export function Admin() {
@@ -22,7 +22,7 @@ export function Admin() {
         <section className="stack"><h2>Reports</h2>
           {!data.reports.length && <p className="empty">No open reports.</p>}
           {data.reports.map((r) => (
-            <article className="card" key={r.id}>{r.aboutMe ? <p><b>Someone reported you</b></p> : <><p><b>{r.reported}</b>, reported by {r.reporter}</p><p className="quote">{r.reason}</p></>}
+            <article className="card" key={r.id}>{r.aboutMe ? <p><b>Someone reported you</b></p> : <><p><b>{r.reported}</b>, reported by {r.reporter}</p><p className="quote">{r.reason}</p>{r.messages?.length > 0 && <Written messages={r.messages} />}</>}
               {r.mine ? <p className="empty">This is about you, so another admin must decide it.</p> : <div className="two"><Go plain disabled={busy} onClick={() => does(`/reports/${r.id}/dismiss`)}>Close report</Go>
                 <SureButton disabled={busy} ask={`Block ${r.reported}?`} why="They can’t borrow or lend until an admin allows them again." sure={`Yes, block ${r.reported}`} onSure={() => does(`/people/${r.reported_id}/block`)}>Block {r.reported}</SureButton></div>}</article>))}
         </section>
@@ -43,12 +43,18 @@ export function Admin() {
   );
 }
 
+// What the two people wrote. An admin sees it only after a report or a problem.
+const Written = ({ messages }) => (
+  <details><summary>Their messages</summary>
+    <ol className="story">{messages.map((m, i) => <li key={i}><b>{m.who}</b>: {m.text}<small>{time(m.at)}</small></li>)}</ol></details>
+);
+
 function Loan({ b, does, busy }) {
   const [note, setNote] = useState(''), ready = note.trim() && !busy;
   return (
     <details className="card">
       <summary><b>{b.item}</b><span className={`badge ${['disputed', 'late'].includes(b.status) ? 'yes' : ''}`}>{STATUS[b.status]}</span><small>From {b.owner} to {b.borrower}. {b.keep ? time(b.starts) : span(b.starts, b.ends)}</small></summary>
-      <ol className="story">{(b.history ?? []).map((e, i) => <li key={i}><b>{EVENT[e.what] ?? e.what}</b>{e.note && `: ${lower(e.note)}`}<small>{time(e.at)}</small></li>)}</ol>
+      <ol className="story">{(b.history ?? []).map((e, i) => <li key={i}><b>{e.what === 'message' && `${e.who} `}{EVENT[e.what] ?? e.what}</b>{e.note && `: ${e.what === 'message' ? e.note : lower(e.note)}`}<small>{time(e.at)}</small></li>)}</ol>
       {b.mine ? <p className="empty">This is about you, so another admin must decide it.</p> : <>
       <Field label="Your reason" hint="We keep it with the loan." maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
       <div className="two">

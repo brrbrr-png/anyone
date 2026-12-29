@@ -1,8 +1,8 @@
 // The things I can lend.
 import { useCallback, useEffect, useState } from 'react';
-import { GROUPS } from '../catalog.js';
+import { GROUPS, hasColours, hintFor } from '../catalog.js';
 import { useAction, useData } from '../data.jsx';
-import { lower, time } from '../format.js';
+import { lower, timeIn } from '../format.js';
 import { go } from '../router.js';
 import { Choices, Field, Go, ItemStage, NoteField, Page, Problem, Row, Sticker, SureButton, Switch, TextButton } from '../ui.jsx';
 
@@ -22,7 +22,7 @@ export function Items() {
       <Problem error={problem} />
       <div>
         {items?.map((item) => <Row key={item.id} to={`/items/${item.id}`} picture={<Sticker item={item.name} />} title={item.club ? `${item.name} (${item.club})` : item.name}
-          note={out(item) ? `With ${out(item).person} until ${time(out(item).ends)}` : [item.giveaway && 'They can keep it', item.model, item.note].filter(Boolean).join('. ') || 'Add a description'} />)}
+          note={out(item) ? `With ${out(item).person} until ${timeIn(out(item).ends)}` : [item.giveaway && 'They can keep it', item.model, item.note].filter(Boolean).join('. ') || 'Add a description'} />)}
         {items?.length === 0 && <p className="empty">You have no items here yet. Add one, and help someone today.</p>}
       </div>
       {asked.length > 0 && <section><h2>New items that you asked for</h2>
@@ -44,7 +44,7 @@ export function ItemForm({ id, typeId }) {
 
 function Form({ item, types, startType }) {
   const { act } = useData(), { run, busy, problem } = useAction();
-  const [typeId, setTypeId] = useState(item?.typeId ?? (startType || '')), type = types.find((t) => t.id === +typeId), models = type?.models ?? [];
+  const [typeId, setTypeId] = useState(item?.typeId ?? (startType || '')), type = types.find((t) => t.id === +typeId), models = type?.models ?? [], colours = hasColours(type?.name);
   const own = item?.model && !models.includes(item.model);
   const [model, setModel] = useState(own ? OTHER : item?.model ?? UNKNOWN), [otherModel, setOtherModel] = useState(own ? item.model : '');
   const [note, setNote] = useState(item?.note ?? ''), [bookable, setBookable] = useState(item?.bookable ?? true), [giveaway, setGiveaway] = useState(item?.giveaway ?? false);
@@ -70,13 +70,15 @@ function Form({ item, types, startType }) {
               <optgroup key={group} label={name}>{types.filter((t) => t.group === group).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>))}
           </select>)}</Field>}
         {!type && <TextButton onClick={() => go('/items/suggest')}>My item is not in the list</TextButton>}
-        {models.length > 0 && <Field label="Model">{(about) => (
-          <select {...about} value={model} onChange={(e) => setModel(e.target.value)}>
-            {models.map((m) => <option key={m}>{m}</option>)}<option value={OTHER}>Another one</option><option value={UNKNOWN}>I don’t know</option>
+        {models.length > 0 && <Field label={colours ? 'Colour' : 'Model'}>{(about) => (
+          <select {...about} required={colours} value={model} onChange={(e) => setModel(e.target.value)}>
+            {colours && <option value={UNKNOWN} disabled>Choose a colour</option>}
+            {models.map((m) => <option key={m}>{m}</option>)}<option value={OTHER}>{colours ? 'Another colour' : 'Another one'}</option>
+            {!colours && <option value={UNKNOWN}>I don’t know</option>}
           </select>)}</Field>}
-        {type && (model === OTHER || !models.length) && <Field label="Which model?" soft={model === OTHER ? '' : 'optional'} required={model === OTHER} maxLength={60}
+        {type && (model === OTHER || !models.length) && <Field label={colours ? 'Which colour?' : 'Which model?'} soft={model === OTHER ? '' : 'optional'} required={model === OTHER} maxLength={60}
           autoComplete="off" value={otherModel} onChange={(e) => setOtherModel(e.target.value)} />}
-        {type && <NoteField value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: black, with a cover" hint="People see this after you say yes." />}
+        {type && <NoteField value={note} onChange={(e) => setNote(e.target.value)} placeholder={type.group === 'clothing' ? hintFor(type) : 'For example: black, with a cover'} hint="People see this after you say yes." />}
         {type && !type.consumable && <Switch label="They can keep it" note="You don’t get it back. After you hand it over, we remove it from your list." on={giveaway} onChange={setGiveaway} />}
         {canBook && !giveaway && <Switch label="Let people ask for it for later" note="For example, for tomorrow. We ask you each time." on={bookable} onChange={setBookable} />}
         {type?.discreet && <p className="empty">This is private. To get requests for it, turn on “Private requests” in Account.</p>}

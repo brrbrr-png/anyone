@@ -1,9 +1,9 @@
 // The parts that the screens are made of.
 import { useEffect, useId, useRef, useState } from 'react';
+import { idle } from './art/bag.js';
 import { campus, jumpTo, stand } from './art/campus.js';
-import { idle } from './art/mascot.js';
 import { Drawing, Icon, Scene } from './art/Scene.jsx';
-import { ELSEWHERE, firstPlace, GROUPS, MAX_SPOTS, pictureOf, placeId, PLACES } from './catalog.js';
+import { ELSEWHERE, firstPlace, GENDER_WHY, GENDERS, GROUPS, MAX_SPOTS, pictureOf, placeId, PLACES } from './catalog.js';
 import { countOf, useData, waitingForMe } from './data.jsx';
 import { go } from './router.js';
 
@@ -61,7 +61,7 @@ export const Quote = ({ children }) => (children ? <p className="quote">“{chil
 
 function useColor(item) {
   const type = useData()?.types?.find((t) => t.name === item);
-  return GROUPS[type?.group]?.color ?? '#F3F3F3';
+  return GROUPS[type?.group]?.color ?? '#DCE5EC';
 }
 export const Sticker = ({ item, color }) => {
   const own = useColor(item);
@@ -106,7 +106,7 @@ export const NOTE_MAX = 80;
 export const NoteField = (props) => <Field label="Description" soft="optional" maxLength={NOTE_MAX} autoComplete="off" {...props} />;
 
 // One choice from a list: [[value, name, small text]].
-export function Choices({ legend, hidden, name, options, value, onChange, problem, look = 'chip', className = 'chips' }) {
+export function Choices({ legend, hint, hidden, name, options, value, onChange, problem, look = 'chip', className = 'chips' }) {
   return (
     <fieldset className={look === 'opt' ? 'opts' : undefined}>
       <legend>{hidden ? <span className="sr">{legend}</span> : <h2>{legend}</h2>}</legend>
@@ -118,10 +118,12 @@ export function Choices({ legend, hidden, name, options, value, onChange, proble
           </label>
         ))}
       </div>
+      {hint && <p className="empty after">{hint}</p>}
       <Problem error={problem} />
     </fieldset>
   );
 }
+export const GenderChoice = (props) => <Choices legend="Gender" name="gender" className="chips two-up" options={GENDERS} hint={GENDER_WHY} {...props} />;
 
 // Where someone spends most of their time. It is only a hint for who to ask first, and nobody else sees it.
 export const SPOTS_WHY = `Choose up to ${MAX_SPOTS}. If someone needs your item there, we ask you first. Nobody else sees this.`;
@@ -151,16 +153,16 @@ export function Switch({ label, note, on, onChange, picture, onOpen }) {
 
 // The map, the places, and the exact spot. "place" is { id, spot }.
 export function usePlaceMap(place, onChange) {
-  const mascot = useRef(null), choose = useRef(null), shown = useRef(place.id);
+  const bag = useRef(null), choose = useRef(null), shown = useRef(place.id);
   choose.current = (id) => onChange(firstPlace(id));
   useEffect(() => {
-    if (shown.current !== place.id) jumpTo(mascot.current, place.id);
+    if (shown.current !== place.id) jumpTo(bag.current, place.id);
     shown.current = place.id;
     document.querySelectorAll('.map [data-place]').forEach((g) => g.classList.toggle('on', g.dataset.place === place.id));
   }, [place.id]);
-  const map = <Scene scene="map" className="stage green campus" html={campus(place.id)} play={(el) => {
-    mascot.current = stand(el, place.id);
-    idle(mascot.current);
+  const map = <Scene scene="map" className="stage green" html={campus(place.id)} play={(el) => {
+    bag.current = stand(el, place.id);
+    idle(bag.current);
     el.onclick = (event) => { const g = event.target.closest('[data-place]'); if (g) choose.current(g.dataset.place); };
   }} />;
   return { map, choose: (id) => choose.current(id) };

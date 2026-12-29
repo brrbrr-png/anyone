@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { GROUPS } from './catalog.js';
 import { DataProvider, useData } from './data.jsx';
 import { go, usePath } from './router.js';
-import { Account, ItemProblem, PersonReport, RequestReport, Spots } from './screens/Account.jsx';
+import { Account, AskGender, ItemProblem, PersonReport, RequestReport, Spots } from './screens/Account.jsx';
 import { Activity } from './screens/Activity.jsx';
 import { Admin } from './screens/Admin.jsx';
 import { Booking } from './screens/Booking.jsx';
@@ -42,6 +42,9 @@ function Screens({ path }) {
   if (!home) return problem
     ? <Page id="offline" bare title="We can’t open Anyone?" lead={problem}><div className="end"><Go onClick={refresh}>Try again</Go></div></Page>
     : <main className="app loading"><p role="status">Opening Anyone?…</p></main>;
+
+  // Accounts from before we asked for it.
+  if (!home.me.gender) return <AskGender />;
 
   // Someone just said yes to my request.
   const yes = home.ask?.status === 'matched' && home.borrowing.find((loan) => loan.askId === home.ask.id && loan.status === 'held');

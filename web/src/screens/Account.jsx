@@ -5,7 +5,7 @@ import { useAction, useData } from '../data.jsx';
 import { day, lower } from '../format.js';
 import { alertState, turnOff, turnOn } from '../push.js';
 import { go } from '../router.js';
-import { AreaField, Choices, Field, Go, Page, Pin, Problem, Row, SPOTS_WHY, SpotChoices, Switch } from '../ui.jsx';
+import { AreaField, Choices, Field, GenderChoice, Go, Page, Pin, Problem, Row, SPOTS_WHY, SpotChoices, Switch } from '../ui.jsx';
 
 const ALERT_WORDS = {
   on: 'We tell you when someone needs your item', off: 'Turn this on to get a yes quickly',
@@ -13,7 +13,7 @@ const ALERT_WORDS = {
 };
 
 export function Account() {
-  const { home: { me, areas }, act, send, token, onSignedOut } = useData(), { run, busy, problem } = useAction();
+  const { home: { me, areas }, act, send, loadTypes, token, onSignedOut } = useData(), { run, busy, problem } = useAction();
   const [alerts, setAlerts] = useState('off'), [news, setNews] = useState('');
   useEffect(() => { alertState().then(setAlerts); }, []);
   const change = (body) => run(() => act('PATCH', '/me', body));
@@ -36,15 +36,28 @@ export function Account() {
           : <Row title="Alerts on this phone" note={ALERT_WORDS[alerts]} />}
         {alerts === 'on' && <Row onClick={test} picture={<Pin name="bell" />} title="Send me a test alert" note={news} />}
         <Switch label="Quiet" note="No alerts for items that people need now" on={me.quiet} onChange={(quiet) => change({ quiet })} />
-        <Switch label="Private requests" note="Ask me for private items, such as sanitary pads" on={me.discreetHelper} onChange={(discreetHelper) => change({ discreetHelper })} />
+        {me.gender === 'female' && <Switch label="Private requests" note="Ask me for private items, such as sanitary pads" on={me.discreetHelper} onChange={(discreetHelper) => change({ discreetHelper })} />}
         <Switch label="I’m away" note={me.awayUntil ? `Until ${lower(day(me.awayUntil))}. Nobody can ask for your items` : 'Hide my items until I come back'} on={Boolean(me.awayUntil)}
           onChange={(on) => change({ awayUntil: on ? new Date(`${tomorrow}T08:00`) : null })} />
       </div>
       {areas.length > 0 && <AreaField label="Where do you live?" hint="Some people ask only in their own hostel." none="Not in a hostel" areas={areas} value={me.areaId} onChange={(areaId) => change({ areaId })} />}
+      <GenderChoice value={me.gender} onChange={(gender) => run(async () => { await act('PATCH', '/me', { gender }); loadTypes(); })} />
       {me.awayUntil && <Field label="I come back on" type="date" min={tomorrow} value={new Date(new Date(me.awayUntil) - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10)}
         onChange={(e) => e.target.value && change({ awayUntil: new Date(`${e.target.value}T08:00`) })} />}
       {me.role === 'admin' && <Row to="/admin" picture={<Pin name="user" />} title="Admin" note="Reports, loans, new items, and hostels" />}
       <div className="end"><Go plain disabled={busy} onClick={signOut}>Sign out</Go></div>
+    </Page>
+  );
+}
+
+// One question, one time, for accounts that are older than this question.
+export function AskGender() {
+  const { act, loadTypes } = useData(), { run, busy, problem } = useAction(), [gender, setGender] = useState(null), [missing, setMissing] = useState('');
+  const save = () => (gender ? run(async () => { await act('PATCH', '/me', { gender }); loadTypes(); }) : setMissing('Choose one.'));
+  return (
+    <Page id="gender" bare title="One more thing about you" lead="You can change it later in Account.">
+      <GenderChoice value={gender} problem={missing} onChange={(g) => { setGender(g); setMissing(''); }} />
+      <div className="end"><Problem error={problem} /><Go disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Continue'}</Go></div>
     </Page>
   );
 }
