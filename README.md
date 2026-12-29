@@ -8,7 +8,7 @@ Students borrow irons, calculators and chargers from each other every day, by wr
 |---|---|
 | **Live app** | https://anyone-wxh2.onrender.com |
 | **Demo, no account needed** | https://anyone-wxh2.onrender.com/demo |
-| **Demo video** | VIDEO_LINK_HERE |
+| **Demo video** | https://youtu.be/2Jg70pyGAMA |
 | **Project document** | [docs/project-document.pdf](docs/project-document.pdf) |
 
 Built for Dev Duel, Elan & nVision 2027 (IIT Hyderabad). Theme: Beyond the Group Chat. Focus area: booking shared resources.
@@ -150,7 +150,7 @@ Run `npm test` in `server/`. It starts its own PostgreSQL.
 | Check | Result on 29 December 2026 |
 |---|---|
 | Automatic server tests | 232 of 232 pass |
-| Three people accept one request at the same moment, 20 times, with [`tools/race_check.py`](tools/race_check.py) on a local server | Exactly one winner, 20 of 20 |
+| Three people accept one request at the same moment, 20 times, with [`tools/race_check.py`](tools/race_check.py) on a local server and on the live site | Exactly one winner, 20 of 20 each time |
 
 The tests also kill one of two servers in the middle of a request, and compare the planner with a program that tries every possible plan in 500 random cases.
 
@@ -163,7 +163,13 @@ The tests also kill one of two servers in the middle of a request, and compare t
 - On an iPhone, alerts work only after the site is added to the home screen.
 - The seven places on the map are examples, in `web/src/catalog.js`.
 
-[`TODO.md`](TODO.md) has the known problems that are still open.
+**Known problems that we have not fixed yet:**
+
+- Someone who asks and cancels many times can use up the daily alerts of the helpers.
+- Someone with a late item can still collect an item that they booked before.
+- After 24 hours, an owner can't report a false "I returned it" any more.
+- If an owner reports a problem and then finds the item, only an admin can close it.
+- A late loan gives one alert when it becomes late, and no more reminders after that.
 
 ## Built with
 
