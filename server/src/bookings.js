@@ -241,7 +241,7 @@ export function codeFor(secret, bookingId) {
   return String(hash.readUInt32BE(0) % 10_000).padStart(4, '0');
 }
 
-// Only the borrower sees the code. They show it once the item is in their hands.
+// Only the borrower sees the code. The owner types it before they give the item, so there is always a record of who has it.
 export async function pickupCode(pool, secret, { bookingId, userId }) {
   const { rowCount } = await pool.query(
     `SELECT 1 FROM bookings WHERE id = $1 AND borrower_id = $2 AND status = 'held' AND confirmed_at IS NOT NULL AND lower(during) <= now()`, [bookingId, userId]);
@@ -249,8 +249,23 @@ export async function pickupCode(pool, secret, { bookingId, userId }) {
   return codeFor(secret, bookingId);
 }
 
+// A request for now is for a number of minutes, so they count from the pickup and not from the yes. The loan never runs
+// into the next booking of this item. If someone books it at this very moment, the old end stays.
+async function countFromNow(db, booking) {
+  await db.query('SAVEPOINT count_from_now');
+  try {
+    await db.query(
+      `UPDATE bookings b SET during = tstzrange(lower(during), greatest(upper(during), least(now() + (upper(during) - lower(during)),
+         (SELECT min(lower(t.during)) FROM taken t WHERE t.item_id = b.item_id AND lower(t.during) >= upper(b.during))))) WHERE id = $1`, [booking.id]);
+  } catch (error) {
+    if (error.code !== '23P01') throw error;
+    await db.query('ROLLBACK TO SAVEPOINT count_from_now');
+  }
+}
+
 // From now on the borrower has the item. "how" is set when nobody typed the code.
 async function startLoan(db, booking, actor, how = null) {
+  if (booking.ask_id && !booking.keep) await countFromNow(db, booking);
   await setStatus(db, booking, booking.keep ? 'returned' : 'out', { actor, note: how ?? (booking.keep ? 'Given away, nothing to return' : null) });
   if (booking.giveaway) await db.query('UPDATE items SET active = false WHERE id = $1', [booking.item_id]); // the owner doesn't have it any more
 }
@@ -280,6 +295,23 @@ export function answerHandover(pool, { bookingId, userId, yes }) {
   });
 }
 
+// The other answer to that question: they are still on the way to each other. Both get the full pickup time again.
+// Each person can say this once, so an item can't wait forever.
+export function stillMeeting(pool, { bookingId, userId }) {
+  return transaction(pool, async (db) => {
+    const booking = await lockBooking(db, bookingId);
+    if (![booking.owner_id, booking.borrower_id].includes(userId)) fail('NOT_YOURS', 'This is not your booking.');
+    if (booking.status !== 'held' || !booking.handover_asked || booking.owner_out) fail('TOO_LATE', 'This question is already settled.');
+    if (userId === booking.borrower_id) answerFirst(booking);
+    if (await sentBefore(db, bookingId, userId, 'still_meeting')) fail('ALREADY_SENT', 'You already asked for more time.');
+    await db.query(
+      `UPDATE bookings SET handover_asked = false, owner_gave = NULL, borrower_got = NULL, collect_by = now() + make_interval(secs => $2 / (
+         SELECT bl.speedup FROM users u JOIN blocks bl ON bl.id = u.block_id WHERE u.id = $3)) WHERE id = $1`,
+      [bookingId, COLLECT_SECONDS, booking.borrower_id]);
+    await logEvent(db, { booking: bookingId, actor: userId, what: 'still_meeting' });
+  });
+}
+
 // The owner types the borrower's code. A wrong code is returned rather than thrown,
 // because throwing would undo the attempt counter.
 export async function handOver(pool, secret, { bookingId, userId, code }) {
@@ -301,7 +333,7 @@ export async function handOver(pool, secret, { bookingId, userId, code }) {
       return { handedOver: false, attemptsLeft: MAX_WRONG_CODES - wrong };
     });
   } catch (error) {
-    if (error.code === '23505') fail('STILL_OUT', 'The last borrower has not returned this item yet.');
+    if (error.code === '23505') fail('STILL_OUT', 'The app thinks that the last borrower still has it. If you have it back, open that loan in Activity and tap "I got it back" first.');
     throw error;
   }
 }
