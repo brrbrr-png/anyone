@@ -24,7 +24,7 @@ test('new student: code, then name, room and block, then signed in', async () =>
   const first = await enter('asha@college.edu');
   assert.equal(first.newAccount, true);
   assert.ok(first.blocks.some((b) => b.id === block.id));
-  const { token } = await enter('asha@college.edu', { name: 'Asha', room: '204', blockId: block.id });
+  const { token } = await enter('asha@college.edu', { name: 'Asha', gender: 'female', room: '204', blockId: block.id });
   assert.equal((await userFromToken(pool, token)).room, '204');
   await assert.rejects(enter('asha@college.edu'), code('CODE_EXPIRED'), 'each code works once');
   await signOut(pool, token);
@@ -66,9 +66,9 @@ test('admins come from the settings, and demo blocks are never offered to real s
   await send('boss@college.edu');
   const { blocks } = await enter('boss@college.edu');
   assert.ok(!blocks.some((b) => b.id === demo.blockId));
-  const { newAccount } = await enter('boss@college.edu', { name: 'Boss', room: '1', blockId: demo.blockId });
+  const { newAccount } = await enter('boss@college.edu', { name: 'Boss', gender: 'male', room: '1', blockId: demo.blockId });
   assert.equal(newAccount, true);
-  const { token } = await enter('boss@college.edu', { name: 'Boss', room: '1', blockId: block.id });
+  const { token } = await enter('boss@college.edu', { name: 'Boss', gender: 'male', room: '1', blockId: block.id });
   assert.equal((await userFromToken(pool, token)).role, 'admin');
 });
 

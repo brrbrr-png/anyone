@@ -218,9 +218,9 @@ test('a new item: similar names first, then the admin adds it for this campus on
   const twice = await Promise.allSettled([add(b.admin.id), add(b.admin.id)]);
   assert.equal(twice.filter((x) => x.status === 'fulfilled').length, 1);
 
-  const kettle = (await itemTypes(pool, b.block.id)).find((t) => t.name === 'Kettle');
+  const kettle = (await itemTypes(pool, b.asha)).find((t) => t.name === 'Kettle');
   assert.ok(kettle);
-  assert.ok(!(await itemTypes(pool, other.block.id)).some((t) => t.name === 'Kettle'));
+  assert.ok(!(await itemTypes(pool, other.asha)).some((t) => t.name === 'Kettle'));
   await assert.rejects(addItem(pool, other.asha.id, { typeId: kettle.id, bookable: false }), code('BAD_INPUT'));
   assert.equal((await mySuggestions(pool, b.asha.id))[0].typeId, kettle.id);
   await addItem(pool, b.asha.id, { typeId: kettle.id, bookable: false });
