@@ -26,7 +26,7 @@ test('two transactions that wait for each other: both succeed in the end', async
     return 'done';
   });
   assert.deepEqual(await Promise.all([crossing(x, y), crossing(y, x)]), ['done', 'done']);
-  assert.equal(tries, 3);
+  assert.ok(tries === 3 || tries === 4, `${tries} tries`); // PostgreSQL stops one of them, or sometimes both
 });
 
 test('one broken row does not stop the other timers', async () => {

@@ -18,12 +18,14 @@ export async function upgradeSchema(pool) {
 // Runs several queries as one unit: either all of them are saved or none are.
 // Two of them can end up waiting for each other. PostgreSQL then stops one (40P01), and nothing of it
 // is saved, so we simply run it again. That's why "work" must only touch the database.
+// If PostgreSQL stops both, they must not start again at the same moment. So each one first waits for a short random time.
 export async function transaction(pool, work) {
   for (let tries = 1; ; tries++) {
     try {
       return await runOnce(pool, work);
     } catch (error) {
       if (error.code !== '40P01' || tries === 3) throw error;
+      await new Promise((next) => setTimeout(next, Math.random() * 100 * tries));
     }
   }
 }
