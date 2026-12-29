@@ -14,13 +14,57 @@ import { repeat, tick } from './worker.js';
 const list = (value) => (value ?? '').split(',').map((v) => v.trim().toLowerCase()).filter(Boolean);
 
 function emailSender(env) {
-  if (!env.SMTP_URL) {
-    if (env.NODE_ENV === 'production') return async () => { throw new Error('SMTP_URL is not set'); };
-    return async (email, code) => console.log(`Sign-in code for ${email}: ${code}`); // only while developing
+  // Brevo HTTP API for email delivery
+  if (env.BREVO_KEY) {
+    return async (to, code) => {
+      const response = await fetch(
+        'https://api.brevo.com/v3/smtp/email',
+        {
+          method: 'POST',
+          headers: {
+            'api-key': env.BREVO_KEY,
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
+          body: JSON.stringify({
+            sender: {
+              name: 'Anyone?',
+              email: env.EMAIL_FROM,
+            },
+            to: [{ email: to }],
+            subject: `${code} is your Anyone? code`,
+            textContent: `Your code is ${code}. It works for 10 minutes. Then you choose a password.\n\nIf you didn't ask for it, ignore this email.`,
+          }),
+          signal: AbortSignal.timeout(10000),
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(`Brevo email failed: ${response.status}`);
+      }
+    };
   }
+
+  // Existing SMTP support
+  if (!env.SMTP_URL) {
+    if (env.NODE_ENV === 'production') {
+      return async () => {
+        throw new Error('Email delivery is not configured');
+      };
+    }
+
+    return async (email, code) =>
+      console.log(`Sign-in code for ${email}: ${code}`);
+  }
+
   const mail = nodemailer.createTransport(env.SMTP_URL);
-  return (to, code) => mail.sendMail({ from: env.EMAIL_FROM, to, subject: `${code} is your Anyone? code`,
-    text: `Your code is ${code}. It works for 10 minutes. Then you choose a password.\n\nIf you didn't ask for it, ignore this email.` });
+
+  return (to, code) => mail.sendMail({
+    from: env.EMAIL_FROM,
+    to,
+    subject: `${code} is your Anyone? code`,
+    text: `Your code is ${code}. It works for 10 minutes. Then you choose a password.\n\nIf you didn't ask for it, ignore this email.`,
+  });
 }
 
 function pushSender(env) {
