@@ -1,6 +1,6 @@
 // The numbers and checks that every part of the app shares.
 export const ROUND_SECONDS = 120;   // how long a group has before the next one is asked
-export const COLLECT_SECONDS = 600; // how long an item is kept for someone
+export const COLLECT_SECONDS = 600; // how long an item is kept for someone, and how long the next person waits for one that just became late
 export const NEAR_HOURS = 2;          // someone who was at the meeting place this recently is asked first
 export const MAX_SPOTS = 3;           // places where someone spends most of their time. With all of them, the answer says nothing
 export const HANDOVER_SECONDS = 600;  // how long both people have to answer "did you hand it over?"

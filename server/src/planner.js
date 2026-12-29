@@ -4,6 +4,7 @@
 // a chain: Ravi moves from B to C, so that Asha can move from A to B. This file only finds the moves.
 // Nothing happens until everyone agrees: see plans.js.
 import { logEvent } from './db.js';
+import { COLLECT_SECONDS } from './rules.js';
 
 export const MAX_MOVES = 3; // every move changes someone's pickup place, so we disturb as few people as we can
 
@@ -60,9 +61,15 @@ export function findPlan({ target, units, bookings, maxMoves = MAX_MOVES }) {
 export const OWNER_OUT = `EXISTS (SELECT 1 FROM items oi JOIN users ou ON ou.id = oi.owner_id WHERE oi.id = b.item_id
   AND (NOT oi.active OR ou.blocked OR EXISTS (SELECT 1 FROM refusals WHERE booking_id = b.id AND owner_id = ou.id)))`;
 
+const heldBy = (loan) => `EXISTS (SELECT 1 FROM bookings o WHERE o.item_id = b.item_id AND o.id <> b.id AND ${loan})`;
+
 // True when booking "b" can't count on its unit, for the reasons above or because the last borrower still has it.
-export const UNIT_LOST = `(${OWNER_OUT} OR EXISTS (
-  SELECT 1 FROM bookings o WHERE o.item_id = b.item_id AND o.id <> b.id AND o.status IN ('late', 'disputed')))`;
+export const UNIT_LOST = `(${OWNER_OUT} OR ${heldBy(`o.status IN ('late', 'disputed')`)})`;
+
+// True when booking "b" has started and there is no more reason to wait for its unit. An item that became late only a
+// moment ago is probably on its way back, or its owner forgot to confirm. So it gets the normal pickup time first.
+export const UNIT_GONE = `(lower(b.during) <= now() AND ${UNIT_LOST} AND (b.collect_by <= now() OR ${OWNER_OUT}
+  OR ${heldBy(`(o.status = 'disputed' OR (o.status = 'late' AND upper(o.during) < lower(b.during) - interval '${COLLECT_SECONDS} seconds'))`)}))`;
 
 // True when we should look for another unit. "unsure" means that the owner went quiet: the booking stays
 // where it is, unless everyone agrees to something better.

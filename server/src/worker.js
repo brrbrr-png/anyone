@@ -3,7 +3,7 @@
 import { endOffers, nextRound, OFFERS_TO_END } from './asks.js';
 import { askStillOk, closeClaim, markLate, markUnsure, ownerAway, releaseMissed, remind, remindStart, requestUnanswered, rescue } from './bookings.js';
 import { transaction } from './db.js';
-import { OWNER_OUT, UNIT_LOST } from './planner.js';
+import { OWNER_OUT, UNIT_GONE, UNIT_LOST } from './planner.js';
 import { closePlan, PLANS_TO_CLOSE, repairDue } from './plans.js';
 import { CHECK_HOURS, CLAIM_HOURS, REMIND_MINUTES, START_REMIND_MINUTES } from './rules.js';
 
@@ -12,7 +12,7 @@ const OWNER_AWAY = `EXISTS (SELECT 1 FROM items i JOIN users u ON u.id = i.owner
 const OLD_YES_HOURS = 2 * CHECK_HOURS;
 
 // The order matters: first we find out which bookings lost their unit, then the planner asks people about other
-// units, and only if that didn't work by the start time is the borrower rescued with a new search.
+// units, and only if that didn't work by the start time (or by the end of the pickup time, for an item that just became late) is the borrower rescued with a new search.
 const JOBS = [
   { name: 'late', run: markLate,
     due: `SELECT id FROM bookings WHERE status = 'out' AND upper(during) < now()` },
@@ -28,7 +28,7 @@ const JOBS = [
             AND confirmed_at < lower(during) - interval '${OLD_YES_HOURS} hours' AND NOT ${UNIT_LOST}` },
   { name: 'closed', run: closePlan, due: PLANS_TO_CLOSE },
   { name: 'rescued', run: rescue,
-    due: `SELECT id FROM bookings b WHERE status = 'held' AND lower(during) <= now() AND ${UNIT_LOST}` },
+    due: `SELECT id FROM bookings b WHERE status = 'held' AND ${UNIT_GONE}` },
   { name: 'missed', run: releaseMissed,
     due: `SELECT id FROM bookings WHERE status = 'held' AND collect_by < now()` },
   { name: 'claims', run: closeClaim,

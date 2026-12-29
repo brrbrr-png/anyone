@@ -100,12 +100,13 @@ test('a chain: Ravi moves to C, Asha gets B, and all the right people are told',
 });
 
 test('no plan: nothing changes, and the old rescue still works at the start time', async () => {
-  const { b, asha, ravis } = await chain({ helpers: 2 });
+  const { b, asha, ravis, loan } = await chain({ helpers: 2 });
   await settle();
   assert.equal((await booking(asha)).item_id, b.items[0].id);
   assert.equal((await booking(ravis)).item_id, b.items[1].id);
   await ageBooking(pool, asha, 61);
   await ageBooking(pool, ravis, 61);
+  await ageBooking(pool, loan.bookingId, 61); // late for an hour, so there is no reason to wait
   await settle();
   assert.equal((await booking(asha)).status, 'released');
   const { rows: [ask] } = await pool.query('SELECT status FROM asks WHERE asker_id = $1', [b.asha.id]);
@@ -279,8 +280,9 @@ test('the item comes back just before the last yes: nobody is moved for nothing'
 });
 
 test('too close to the start to ask everyone: no plan, and a new search at the start', async () => {
-  const { asha } = await chain();
+  const { asha, loan } = await chain();
   await ageBooking(pool, asha, 52);
+  await ageBooking(pool, loan.bookingId, 52);
   await tick(pool);
   assert.equal(await planOf(asha), undefined);
   await ageBooking(pool, asha, 9);
