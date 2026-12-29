@@ -11,7 +11,7 @@ const databaseDir = mkdtempSync(join(tmpdir(), 'anyone-'));
 let postgres;
 try {
   postgres = await startLocalPostgres(databaseDir, ['-c', 'fsync=off', '-c', 'max_connections=300']);
-  const tests = spawn(process.execPath, ['--test', ...process.argv.slice(2)],
+  const tests = spawn(process.execPath, ['--test', '--test-concurrency=4', ...(process.argv.length > 2 ? process.argv.slice(2) : ['test/*.test.js'])],
     { stdio: 'inherit', env: { ...process.env, TEST_DATABASE_URL: postgres.url } });
   const [code] = await once(tests, 'exit');
   process.exitCode = code ?? 1;

@@ -75,8 +75,12 @@ test('server 1 is killed in the middle of a request: server 2 carries on with it
   const { bookingId } = await two.call(helpers[0], 'POST', `/asks/${question.id}/accept`);
   assert.ok(bookingId);
   // The timers carry on as well. We pretend that the pickup time is over.
-  await pool.query(`UPDATE bookings SET collect_by = now() - interval '1 second' WHERE id = $1`, [bookingId]);
-  await until(async () => (await two.call(borrower, 'GET', '/home')).borrowing.length === 0, 'the release by server 2');
+  const timeIsOver = () => pool.query(`UPDATE bookings SET collect_by = now() - interval '1 second' WHERE id = $1`, [bookingId]);
+  const borrowing = async () => (await two.call(borrower, 'GET', '/home')).borrowing;
+  await timeIsOver();
+  await until(async () => (await borrowing())[0].handoverAsked, 'the question by server 2');
+  await timeIsOver();
+  await until(async () => (await borrowing()).length === 0, 'the release by server 2');
   two.child.kill('SIGKILL');
   await once(two.child, 'exit');
 });

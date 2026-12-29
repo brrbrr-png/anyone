@@ -54,7 +54,7 @@ test('a helper falls through: the borrower hears about it and willing people are
   const inbox = await sent();
   assert.ok(inbox[b.asha.id].some((m) => m.title === 'Looking for someone else'));
   assert.equal(inbox[ask.asked[1]].length, 1);
-  assert.match(inbox[ask.asked[1]][0].title, /Can you lend/);
+  assert.match(inbox[ask.asked[1]][0].title, /Someone needs/);
 });
 
 test('private items are not named on the lock screen', async () => {
@@ -130,7 +130,7 @@ test('a request that is already sorted is not sent late', async () => {
   await sent(() => failWith(503));
   await cancelAsk(pool, { askId: ask.id, userId: b.asha.id });
   await later(6);
-  assert.deepEqual((await sent())[b.owners[0].id].map((m) => m.title), ['Sorted, thanks!']);
+  assert.deepEqual((await sent())[b.owners[0].id].map((m) => m.title), ['Not needed any more']);
 });
 
 test('someone who already said no in the app is not asked by a late alert', async () => {
@@ -149,7 +149,7 @@ test('an old alert never replaces a newer one about the same booking', async () 
   await helperFellThrough(pool, { bookingId, userId: b.owners[0].id });
   await pool.query(`INSERT INTO events (booking_id, actor_id, what) VALUES ($1, $2, 'cancelled')`, [bookingId, b.asha.id]);
   await later(6);
-  assert.deepEqual((await sent())[b.owners[0].id].map((m) => m.title), ['Booking cancelled']);
+  assert.deepEqual((await sent())[b.owners[0].id].map((m) => m.title), ['Request cancelled']);
 });
 
 test('a slow phone does not hold up the others', async () => {

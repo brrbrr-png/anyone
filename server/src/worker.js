@@ -1,18 +1,18 @@
 // Moves things along when nobody taps anything. Every deadline is stored in the database,
 // so nothing is lost if the server restarts.
-import { nextRound } from './asks.js';
-import { askStillOk, markLate, markUnsure, ownerAway, releaseMissed, remind, remindStart, requestUnanswered, rescue } from './bookings.js';
+import { endOffers, nextRound, OFFERS_TO_END } from './asks.js';
+import { askStillOk, closeClaim, markLate, markUnsure, ownerAway, releaseMissed, remind, remindStart, requestUnanswered, rescue } from './bookings.js';
 import { transaction } from './db.js';
-import { OWNER_OUT, UNIT_LOST } from './planner.js';
+import { OWNER_OUT, UNIT_GONE, UNIT_LOST } from './planner.js';
 import { closePlan, PLANS_TO_CLOSE, repairDue } from './plans.js';
-import { CHECK_HOURS, REMIND_MINUTES, START_REMIND_MINUTES } from './rules.js';
+import { CHECK_HOURS, CLAIM_HOURS, REMIND_MINUTES, START_REMIND_MINUTES } from './rules.js';
 
 const OWNER_AWAY = `EXISTS (SELECT 1 FROM items i JOIN users u ON u.id = i.owner_id WHERE i.id = b.item_id AND u.away_until > lower(b.during))`;
 // A yes that is older than this at the start needs a second look.
 const OLD_YES_HOURS = 2 * CHECK_HOURS;
 
 // The order matters: first we find out which bookings lost their unit, then the planner asks people about other
-// units, and only if that didn't work by the start time is the borrower rescued with a new search.
+// units, and only if that didn't work by the start time (or by the end of the pickup time, for an item that just became late) is the borrower rescued with a new search.
 const JOBS = [
   { name: 'late', run: markLate,
     due: `SELECT id FROM bookings WHERE status = 'out' AND upper(during) < now()` },
@@ -25,18 +25,20 @@ const JOBS = [
   { name: 'checks', run: askStillOk,
     due: `SELECT id FROM bookings b WHERE status = 'held' AND ask_id IS NULL AND check_by IS NULL AND NOT unsure
             AND lower(during) > now() AND lower(during) <= now() + interval '${CHECK_HOURS} hours'
-            AND confirmed_at < lower(during) - interval '${OLD_YES_HOURS} hours' AND NOT ${UNIT_LOST}
-            AND EXISTS (SELECT 1 FROM items WHERE id = b.item_id AND club IS NULL)` },
+            AND confirmed_at < lower(during) - interval '${OLD_YES_HOURS} hours' AND NOT ${UNIT_LOST}` },
   { name: 'closed', run: closePlan, due: PLANS_TO_CLOSE },
   { name: 'rescued', run: rescue,
-    due: `SELECT id FROM bookings b WHERE status = 'held' AND lower(during) <= now() AND ${UNIT_LOST}` },
+    due: `SELECT id FROM bookings b WHERE status = 'held' AND ${UNIT_GONE}` },
   { name: 'missed', run: releaseMissed,
     due: `SELECT id FROM bookings WHERE status = 'held' AND collect_by < now()` },
+  { name: 'claims', run: closeClaim,
+    due: `SELECT id FROM bookings WHERE status IN ('out', 'late') AND claimed_back_at < now() - interval '${CLAIM_HOURS} hours'` },
   { name: 'starting', run: remindStart,
     due: `SELECT id FROM bookings b WHERE status = 'held' AND ask_id IS NULL AND confirmed_at IS NOT NULL AND NOT start_reminded AND lower(during) > now()
             AND lower(during) <= now() + interval '${START_REMIND_MINUTES} minutes' AND NOT ${UNIT_LOST}` },
   { name: 'reminders', run: remind,
-    due: `SELECT id FROM bookings WHERE status = 'out' AND NOT reminded AND upper(during) < now() + interval '${REMIND_MINUTES} minutes'` },
+    due: `SELECT id FROM bookings WHERE status = 'out' AND NOT reminded AND claimed_back_at IS NULL AND upper(during) < now() + interval '${REMIND_MINUTES} minutes'` },
+  { name: 'offers', run: endOffers, due: OFFERS_TO_END },
   { name: 'rounds', run: nextRound,
     due: `SELECT id FROM asks WHERE status = 'open' AND next_round_at <= now()` },
 ];

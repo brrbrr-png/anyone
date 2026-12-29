@@ -19,7 +19,7 @@ CREATE TABLE users (
   role             TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'admin')),
   quiet            BOOLEAN NOT NULL DEFAULT false,  -- "don't ask me right now"
   discreet_helper  BOOLEAN NOT NULL DEFAULT false,  -- happy to help with private requests
-  away_until       TIMESTAMPTZ,  -- not in the hostel until then, so their items can't be used
+  away_until       TIMESTAMPTZ,  -- not on campus until then, so their items can't be used
   blocked          BOOLEAN NOT NULL DEFAULT false
 );
 
@@ -38,7 +38,7 @@ CREATE TABLE items (
   owner_id  INT NOT NULL REFERENCES users,  -- the person who hands it over
   club      TEXT,                           -- set when it belongs to a club and the owner looks after it
   model     TEXT NOT NULL DEFAULT '',       -- such as "Casio fx-991EX", because not every calculator will do
-  bookable  BOOLEAN NOT NULL DEFAULT false, -- people may ask for it ahead. For a club item, this already is the yes
+  bookable  BOOLEAN NOT NULL DEFAULT false, -- people may ask for it ahead. The owner still answers each request
   active    BOOLEAN NOT NULL DEFAULT true
 );
 
@@ -46,7 +46,7 @@ CREATE INDEX items_by_owner ON items (owner_id, type_id);
 
 -- "Anyone have a calculator?"
 --   open -> matched     someone accepted
---   open -> expired     nobody accepted
+--   open -> expired     nobody accepted, and the borrower did not say that they still need it (see details.sql)
 --   open -> cancelled   the asker changed their mind
 --   matched -> open     the helper backed out or went silent
 CREATE TABLE asks (

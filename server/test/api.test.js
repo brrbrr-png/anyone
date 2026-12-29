@@ -75,7 +75,7 @@ test('the owner switches bookings off for one item over the web', async () => {
   const { borrower, helpers } = await newDemo();
   const { typeId } = (await call(borrower, 'GET', '/bookable')).list[0];
   const { id } = await call(helpers[0], 'POST', '/items', { typeId, bookable: true });
-  assert.deepEqual(await call(helpers[0], 'PATCH', `/items/${id}`, { bookable: false }), { status: 200, id, bookable: false, model: '' });
+  assert.deepEqual(await call(helpers[0], 'PATCH', `/items/${id}`, { bookable: false }), { status: 200, id, bookable: false, model: '', note: '', giveaway: false });
   assert.ok(!(await call(borrower, 'GET', '/bookable')).list.some((i) => i.id === id));
   assert.equal((await call(borrower, 'PATCH', `/items/${id}`, { bookable: true })).status, 404);
   assert.equal((await call(helpers[0], 'PATCH', `/items/${id}`, {})).status, 400);
@@ -87,8 +87,7 @@ test('request, yes, model and away dates over the web', async () => {
   const typeId = types.find((t) => t.name === 'Blazer').id, model = 'Size XXXL';
   const { id } = await call(owner, 'POST', '/items', { typeId, model, bookable: true });
   const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
-  const { bookingId, confirmed } = await call(borrower, 'POST', '/bookings', { typeId, model, from: at(2), to: at(4) });
-  assert.equal(confirmed, false);
+  const { bookingId } = await call(borrower, 'POST', '/bookings', { typeId, model, from: at(2), to: at(4) });
   const loan = async () => (await call(owner, 'GET', '/home')).lending.find((k) => k.id === bookingId);
   assert.deepEqual([(await loan()).confirmed, (await loan()).model], [false, model]);
   assert.equal((await call(other, 'POST', `/bookings/${bookingId}/confirm`)).status, 403);

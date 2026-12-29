@@ -16,7 +16,7 @@ const { rows: [{ ready }] } = await pool.query(`SELECT to_regclass('blocks') IS 
 if (!ready) {
   await applySchema(pool);
   await addItemTypes(pool);
-  await pool.query(`INSERT INTO blocks (name) VALUES ('Block A'), ('Block B')`);
+  await pool.query(`INSERT INTO blocks (name) VALUES ('Main campus')`);
 }
 const { publicKey, privateKey } = webpush.generateVAPIDKeys();
 const app = await start(pool, { APP_SECRET: 'only-for-development', COLLEGE_DOMAINS: 'college.edu', ADMIN_EMAILS: 'admin@college.edu',

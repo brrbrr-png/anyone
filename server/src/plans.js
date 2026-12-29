@@ -55,11 +55,8 @@ async function makePlan(db, { id, type_id: typeId, block_id: blockId }) {
   const { rows: [plan] } = await db.query(
     `INSERT INTO plans (booking_id, block_id, type_id, answer_by) VALUES ($1, $2, $3, now() + make_interval(secs => $4)) RETURNING id`,
     [id, blockId, typeId, minutes * 60]);
-  for (const move of moves) {
-    const isClub = units.find((u) => u.id === move.to).club != null; // switching on "bookable" was the club's yes
-    await db.query('INSERT INTO plan_moves (plan_id, booking_id, from_item_id, to_item_id, owner_yes) VALUES ($1, $2, $3, $4, $5)',
-      [plan.id, move.id, move.from, move.to, isClub || null]);
-  }
+  for (const move of moves)
+    await db.query('INSERT INTO plan_moves (plan_id, booking_id, from_item_id, to_item_id) VALUES ($1, $2, $3, $4)', [plan.id, move.id, move.from, move.to]);
   await logEvent(db, { booking: id, plan: plan.id, what: 'plan_asked' });
   return true;
 }
@@ -70,7 +67,7 @@ async function lockAndRead(db, targetId, units) {
   const ids = units.map((u) => u.id);
   await db.query(`SELECT 1 FROM bookings WHERE status = 'held' AND (id = $1 OR item_id = ANY($2)) ORDER BY id FOR UPDATE`, [targetId, ids]);
   const { rows: bookings } = await db.query(
-    `SELECT b.id, b.item_id AS unit, b.borrower_id AS borrower, b.model, lower(b.during) AS "from", upper(b.during) AS "to",
+    `SELECT b.id, b.item_id AS unit, b.borrower_id AS borrower, b.model, b.area_id AS area, lower(b.during) AS "from", upper(b.during) AS "to",
             ${NEEDS_UNIT} AS "needsUnit", ${IN_PLAN} AS "inPlan",
             b.status = 'held' AND b.any_unit AND b.confirmed_at IS NOT NULL AND b.moves = 0 AND NOT ${IN_PLAN}
               AND lower(b.during) > now() + make_interval(mins => $3)
@@ -133,7 +130,8 @@ async function saveMoves(db, plan, moves) {
     await db.query('SET CONSTRAINTS no_double_booking DEFERRED');
     for (const m of moves)
       await db.query(
-        `UPDATE bookings SET item_id = $2, moves = moves + 1, confirmed_at = now(), check_by = NULL, unsure = false WHERE id = $1`,
+        `UPDATE bookings SET item_id = $2, moves = moves + 1, confirmed_at = now(), check_by = NULL, unsure = false,
+           new_place = NULL, new_place_by = NULL WHERE id = $1`,
         [m.booking_id, m.to_item_id]);
     await db.query('SET CONSTRAINTS no_double_booking IMMEDIATE'); // PostgreSQL checks the whole result here
   } catch (error) {

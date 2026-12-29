@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { confirmBooking } from '../src/bookings.js';
 import { applySchema, createPool } from '../src/db.js';
 import { answerPlan } from '../src/plans.js';
+import { tick } from '../src/worker.js';
 
 const CONNECTIONS = 22; // 20 people at once, plus two for the test itself
 
@@ -84,6 +85,14 @@ export const ageBooking = (pool, bookingId, minutes) => pool.query(
   `UPDATE bookings SET collect_by = collect_by - make_interval(mins => $2), confirmed_at = confirmed_at - make_interval(mins => $2),
      answer_by = answer_by - make_interval(mins => $2), check_by = check_by - make_interval(mins => $2),
      during = tstzrange(lower(during) - make_interval(mins => $2), upper(during) - make_interval(mins => $2)) WHERE id = $1`, [bookingId, minutes]);
+
+// Nobody types the code. First both people get the question "did you hand it over?", and then that time runs out too.
+export async function missPickup(pool, bookingId) {
+  for (let i = 0; i < 2; i++) {
+    await ageBooking(pool, bookingId, 11);
+    await tick(pool);
+  }
+}
 
 export const agePlans = (pool, minutes) => pool.query(
   `UPDATE plans SET answer_by = answer_by - make_interval(mins => $1) WHERE status = 'asking'`, [minutes]);

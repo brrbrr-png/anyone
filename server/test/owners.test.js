@@ -132,7 +132,7 @@ test('an exact item that is refused: released at once, and the borrower learns w
   assert.equal((await booking(id)).status, 'released');
   const [event] = await events(id, 'released');
   const alert = (await alertsFor(pool, event)).find((a) => a.userId === b.asha.id);
-  assert.match(alert.body, /any other/);
+  assert.match(alert.body, /another one/);
 });
 
 test('an owner is blocked: type bookings move to someone else, also if the block and the planner cross', async () => {
@@ -315,13 +315,15 @@ test('yes and "I can\'t" at the same moment: both phones end up with the same an
   }
 });
 
-test('a club item needs no question, and the owner still hears about it', async () => {
+test('a club item is asked about too: nobody gets one without a yes', async () => {
   const b = await makeBlock(pool, { helpers: 0 });
   const keeper = await b.addUser('keeper');
   await b.addItem(keeper, { club: 'Film Club' });
-  const { bookingId, confirmed } = await bookAhead(pool, b.asha.id, { typeId: b.type.id, ...at(60, 120) });
-  assert.equal(confirmed, true);
-  assert.match((await alertsFor(pool, (await events(bookingId, 'booked'))[0]))[0].title, /asha booked/);
+  const { bookingId } = await bookAhead(pool, b.asha.id, { typeId: b.type.id, ...at(60, 120) });
+  assert.equal((await booking(bookingId)).confirmed_at, null);
+  assert.match((await alertsFor(pool, (await events(bookingId, 'booked'))[0]))[0].title, /Can you lend/);
+  await confirmBooking(pool, { bookingId, userId: keeper.id });
+  assert.ok((await booking(bookingId)).confirmed_at);
 });
 
 test('the wrong model: "only this model" never gives another one, and says so if there is none', async () => {
@@ -348,7 +350,7 @@ test('an owner who went home: no new bookings or requests until they are back', 
     return true;
   });
   await assert.rejects(bookAhead(pool, b.asha.id, { itemId: b.items[0].id, ...at(60, 120) }), code('ALREADY_BOOKED'));
-  assert.equal((await createAsk(pool, b.asha.id, { typeId: b.type.id, minutes: 30 })).status, 'expired');
+  assert.equal((await createAsk(pool, b.asha.id, { typeId: b.type.id, minutes: 30 })).asked.length, 0);
   assert.equal((await bookableItems(pool, b.asha))[0].taken.length, 1);
   await request(b, b.asha, 60 * 25, 60 * 26);
   await goAway(null);

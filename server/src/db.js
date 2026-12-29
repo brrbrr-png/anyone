@@ -10,6 +10,11 @@ export async function applySchema(pool) {
   for (const file of ['schema.sql', ...files]) await pool.query(readFileSync(new URL(file, folder), 'utf8'));
 }
 
+// Gives a database from an earlier version the columns that came later. It does nothing when they are there.
+export async function upgradeSchema(pool) {
+  await pool.query(readFileSync(new URL('../db/details.sql', import.meta.url), 'utf8'));
+}
+
 // Runs several queries as one unit: either all of them are saved or none are.
 // Two of them can end up waiting for each other. PostgreSQL then stops one (40P01), and nothing of it
 // is saved, so we simply run it again. That's why "work" must only touch the database.
