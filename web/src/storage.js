@@ -19,5 +19,7 @@ export const savedToken = PHONE ? { read: demoToken, save() {} } : note(() => lo
 
 // Opening the email app can make a phone reload our page, so we remember who is waiting for a code.
 export const waitingEmail = note(() => sessionStorage, 'anyone.email');
+// Someone who already had an account just signed in, so the first page greets them until they close the tab.
+export const greeting = note(() => sessionStorage, `anyone.greeting.${PHONE ?? ''}`);
 // The last yes that we celebrated, so the big picture comes only once.
 export const celebrated = note(() => sessionStorage, `anyone.celebrated.${PHONE ?? ''}`);

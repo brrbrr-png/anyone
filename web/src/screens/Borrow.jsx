@@ -7,6 +7,7 @@ import { firstPlace, fullName, GROUPS, hasColours, hintFor, placeId, placeText, 
 import { useAction, useData } from '../data.jsx';
 import { askWords, day, lower, span, time, timeIn } from '../format.js';
 import { go } from '../router.js';
+import { greeting } from '../storage.js';
 import { OpenRow } from './Lend.jsx';
 import { AreaField, Choices, Field, Go, ItemStage, NoteField, Page, PlaceFields, Problem, Row, Sticker, usePlaceMap } from '../ui.jsx';
 
@@ -33,7 +34,7 @@ export function Home() {
   const wanted = word.trim().toLowerCase();
   const found = wanted && types?.filter((t) => t.name.toLowerCase().includes(wanted) || GROUPS[t.group]?.name.toLowerCase().includes(wanted));
   return (
-    <Page id="home" tab="/" title="What do you need?" stage={<Scene scene="home" className="stage" html={actor('handover', '-6 0 372 236')} play={handover} />}
+    <Page id="home" tab="/" title="What do you need?" lead={greeting.read() && `Welcome back, ${home.me.name}.`} stage={<Scene scene="home" className="stage" html={actor('handover', '-6 0 372 236')} play={handover} />}
       intro={<>
         <label className="search"><Icon name="search" />
           <input type="search" aria-label="Search items" placeholder="Search all items" autoComplete="off" value={word} onChange={(e) => setWord(e.target.value)} />

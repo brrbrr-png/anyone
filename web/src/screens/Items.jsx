@@ -1,6 +1,6 @@
 // The things I can lend.
 import { useCallback, useEffect, useState } from 'react';
-import { GROUPS, hasColours, hintFor } from '../catalog.js';
+import { FIRST_ITEMS, GROUPS, hasColours, hintFor } from '../catalog.js';
 import { useAction, useData } from '../data.jsx';
 import { lower, timeIn } from '../format.js';
 import { go } from '../router.js';
@@ -29,6 +29,37 @@ export function Items() {
         {asked.map((s) => <Row key={s.id} title={s.name} to={s.status === 'added' ? `/items/new/${s.typeId}` : undefined}
           note={{ open: 'Waits for an admin', added: 'It is in the list now. Add yours', refused: 'An admin did not add it' }[s.status]} />)}</section>}
       <div className="end"><Go onClick={() => go('/items/new')}>Add an item</Go></div>
+    </Page>
+  );
+}
+
+// The last step for a new account, and only then. Without items in the list, there is nobody to ask.
+export function FirstItems() {
+  const { types, loadTypes, send, act } = useData(), { run, busy, problem } = useAction(), [mine, setMine] = useState([]);
+  useEffect(loadTypes, [loadTypes]);
+  if (!types) return null;
+  const change = (id) => setMine(mine.includes(id) ? mine.filter((m) => m !== id) : [...mine, id]);
+  const save = () => run(async () => {
+    for (const typeId of mine) {
+      await send('POST', '/items', { typeId, bookable: true });
+      setMine((rest) => rest.filter((id) => id !== typeId)); // if the internet stops halfway, the next try adds only the rest
+    }
+    await act('GET', '/items');
+    go('/', { replace: true });
+  });
+  return (
+    <Page id="first-items" title="What can you lend?" lead="Tap what you have. We ask you each time, and you can always say no.">
+      <fieldset>
+        <legend className="sr">Things that you have</legend>
+        <div className="chips places">
+          {FIRST_ITEMS.map((name) => types.find((t) => t.name === name)).filter(Boolean).map((type) => (
+            <label key={type.id} className="chip"><input type="checkbox" name="items" checked={mine.includes(type.id)} onChange={() => change(type.id)} /><span>{type.name}</span></label>))}
+        </div>
+      </fieldset>
+      <p className="empty">Clothes and everything else: add them at any time in My items.</p>
+      <div className="end"><Problem error={problem} />
+        <Go disabled={busy || !mine.length} onClick={save}>{busy ? 'Saving…' : mine.length ? `Add ${mine.length} ${mine.length === 1 ? 'item' : 'items'}` : 'Add items'}</Go>
+        <Go plain disabled={busy} onClick={() => go('/', { replace: true })}>Skip for now</Go></div>
     </Page>
   );
 }

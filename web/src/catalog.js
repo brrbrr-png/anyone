@@ -33,11 +33,14 @@ export function fullName({ item, model }) {
 }
 
 export const GENDERS = [['female', 'Female'], ['male', 'Male']];
-export const GENDER_WHY = 'We use this only for clothes and private items. Other students don’t see it.';
+export const GENDER_WHY = 'We use this only for clothes, private items and hostels. Other students don’t see it.';
 
 // An example for the description. Most items use the one of their group.
 const HINTS = { 'Formal shoes': 'For example: size 8', Tie: 'For example: a dark one', 'Sanitary pad': 'For example: two, if possible' };
 export const hintFor = (type) => HINTS[type.name] ?? GROUPS[type.group]?.hint;
+
+// What we ask a new student about. Clothes are not here, because each one also needs a colour.
+export const FIRST_ITEMS = ['Iron', 'Umbrella', 'Scientific calculator', 'Laptop charger', 'Extension board', 'HDMI cable', 'Screwdriver set', 'Lab coat'];
 
 export const POPULAR = ['Scientific calculator', 'Laptop charger', 'Lab coat', 'Umbrella'];
 

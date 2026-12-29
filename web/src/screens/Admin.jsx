@@ -14,7 +14,7 @@ export function Admin() {
   const load = useCallback(async () => setData(await send('GET', '/admin')), [send]);
   useEffect(() => { run(load); }, [run, load, home]); // new data arrives with every live update
   const does = (path, body) => run(async () => { await send('POST', `/admin${path}`, body ?? {}); await load(); });
-  const areas = (method, path, name) => run(() => act(method, `/admin/areas${path}`, name && { name }));
+  const areas = (method, path, name, gender) => run(() => act(method, `/admin/areas${path}`, name && { name, gender }));
   return (
     <Page id="admin" tab="/account" back="/account" title="Admin">
       <Problem error={problem} />
@@ -36,8 +36,8 @@ export function Admin() {
           {data.bookings.map((b) => <Loan key={b.id} b={b} busy={busy} does={does} />)}
         </section>
         <section className="stack"><h2>Hostels</h2><p className="empty">People choose where they live, and can ask only in one hostel.</p>
-          {home.areas.map((a) => <Area key={`${a.id}-${a.name}`} area={a} busy={busy} save={(name) => areas('PATCH', `/${a.id}`, name)} remove={() => areas('DELETE', `/${a.id}`)} />)}
-          <Area key={home.areas.length} busy={busy} save={(name) => areas('POST', '', name)} /></section>
+          <Area key={data.areas.length} busy={busy} save={(name, gender) => areas('POST', '', name, gender)} />
+          {data.areas.length > 0 && <details><summary>All {data.areas.length} hostels</summary><div className="stack">{data.areas.map((a) => <Area key={`${a.id}-${a.name}`} area={a} busy={busy} save={(name) => areas('PATCH', `/${a.id}`, name)} remove={() => areas('DELETE', `/${a.id}`)} />)}</div></details>}</section>
       </>}
     </Page>
   );
@@ -77,11 +77,13 @@ function Suggestion({ s, answer, busy }) {
   );
 }
 
+const LIVES = { '': 'Everyone', female: 'Women', male: 'Men' };
 function Area({ area, save, remove, busy }) {
-  const [name, setName] = useState(area?.name ?? ''), changed = name.trim() && name.trim() !== area?.name;
+  const [name, setName] = useState(area?.name ?? ''), [gender, setGender] = useState(''), changed = name.trim() && name.trim() !== area?.name;
   return (
-    <div className="card"><Field label={area ? 'Name' : 'Add a hostel'} maxLength={40} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
-      <div className="two"><Go plain disabled={busy || !changed} onClick={() => save(name)}>{area ? 'Save' : 'Add'}</Go>
+    <div className="card"><Field label={area ? LIVES[area.gender ?? ''] : 'Add a hostel'} maxLength={40} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
+      {!area && <Field label="Who can live there?">{(about) => <select {...about} value={gender} onChange={(e) => setGender(e.target.value)}>{Object.entries(LIVES).map(([key, words]) => <option key={key} value={key}>{words}</option>)}</select>}</Field>}
+      <div className="two"><Go plain disabled={busy || !changed} onClick={() => save(name, gender || null)}>{area ? 'Save' : 'Add'}</Go>
         {area && <SureButton disabled={busy} ask={`Remove ${area.name}?`} sure={`Yes, remove ${area.name}`} onSure={remove}>Remove</SureButton>}</div></div>
   );
 }

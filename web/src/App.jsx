@@ -9,7 +9,7 @@ import { Admin } from './screens/Admin.jsx';
 import { Booking } from './screens/Booking.jsx';
 import { AskFlow, Group, Home } from './screens/Borrow.jsx';
 import Demo from './screens/Demo.jsx';
-import { ItemForm, Items, Suggest } from './screens/Items.jsx';
+import { FirstItems, ItemForm, Items, Suggest } from './screens/Items.jsx';
 import { Alerts, Help, OpenRequests } from './screens/Lend.jsx';
 import { Found, Request } from './screens/Request.jsx';
 import SignIn from './screens/SignIn.jsx';
@@ -62,6 +62,7 @@ function Screens({ path }) {
     case 'help': return <Help key={a} id={+a} start={b} />;
     case 'activity': return <Activity />;
     case 'items': return a === 'suggest' ? <Suggest lend /> : a ? <ItemForm key={a + b} id={a === 'new' ? null : +a} typeId={+b} /> : <Items />;
+    case 'welcome': return <FirstItems />;
     case 'suggest': return <Suggest />;
     case 'account': return a === 'spots' ? <Spots /> : <Account />;
     case 'problem': return <ItemProblem id={+a} />;
