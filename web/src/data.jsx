@@ -14,7 +14,7 @@ export function DataProvider({ token, onSignedOut, children }) {
   const [home, setHome] = useState(null);
   const [types, setTypes] = useState(null);
   const [problem, setProblem] = useState('');
-  const newest = useRef(0);
+  const newest = useRef(0), running = useRef(null);
 
   // Calls the server as this person. If the sign-in has ended, it goes back to the sign-in screen.
   const send = useCallback(async (method, path, body) => {
@@ -26,16 +26,22 @@ export function DataProvider({ token, onSignedOut, children }) {
     }
   }, [token, onSignedOut]);
 
-  const refresh = useCallback(async () => {
+  // Two of these can run at once. Only the newest answer counts, and the older one waits for it. Otherwise a screen
+  // could open with old data, for example "Asking 3 people" before we know about the request.
+  const refresh = useCallback(() => {
     const mine = ++newest.current;
-    try {
-      const answer = await send('GET', '/home');
-      if (mine !== newest.current) return; // a newer answer is on its way
-      setHome(answer);
-      setProblem('');
-    } catch (error) {
-      if (mine === newest.current) setProblem(error.message);
-    }
+    const work = async () => {
+      try {
+        const answer = await send('GET', '/home');
+        if (mine !== newest.current) return running.current;
+        setHome(answer);
+        setProblem('');
+      } catch (error) {
+        if (mine !== newest.current) return running.current;
+        setProblem(error.message);
+      }
+    };
+    return (running.current = work());
   }, [send]);
 
   useEffect(() => {
