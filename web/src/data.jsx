@@ -48,16 +48,16 @@ export function DataProvider({ token, onSignedOut, children }) {
     return () => { stop.abort(); clearInterval(timer); document.removeEventListener('visibilitychange', seen); };
   }, [token, refresh]);
 
-  useEffect(() => {
-    if (!types && home) send('GET', '/item-types').then(setTypes).catch(() => {});
-  }, [types, home, send]);
+  // The admin can add an item at any time, so the screens with a list ask again.
+  const loadTypes = useCallback(() => { send('GET', '/item-types').then(setTypes).catch(() => {}); }, [send]);
+  useEffect(() => { if (!types && home) loadTypes(); }, [types, home, loadTypes]);
 
   // Changes something, and then shows the new state.
   const act = useCallback(async (method, path, body) => {
     try { return await send(method, path, body); } finally { await refresh(); }
   }, [send, refresh]);
 
-  const value = useMemo(() => ({ home, types, problem, send, act, refresh, token, onSignedOut }), [home, types, problem, send, act, refresh, token, onSignedOut]);
+  const value = useMemo(() => ({ home, types, loadTypes, problem, send, act, refresh, token, onSignedOut }), [home, types, loadTypes, problem, send, act, refresh, token, onSignedOut]);
   return <Data value={value}>{children}</Data>;
 }
 
@@ -77,10 +77,12 @@ export function useAction() {
 }
 
 // Everything that waits for an answer from me. The number on the bell counts these.
-export function waitingForMe({ incoming, plans, lending }) {
+export function waitingForMe({ ask, incoming, plans, borrowing, lending }) {
   return {
+    mine: ask && (ask.offers.length > 0 || (ask.status === 'open' && ask.stillAsked)) ? [ask] : [], // about my own request
     asks: incoming,
     plans,
+    pickups: [...borrowing, ...lending].filter((b) => b.handoverAsked && b.myHandover === null), // did you meet?
     bookings: lending.filter((b) => b.status === 'held' && (!b.confirmed || b.stillOk)),
     returns: lending.filter((b) => b.saysReturned && b.status !== 'disputed'),
   };

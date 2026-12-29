@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { campus, jumpTo, stand } from './art/campus.js';
 import { idle } from './art/mascot.js';
 import { Drawing, Icon, Scene } from './art/Scene.jsx';
-import { GROUPS, pictureOf, PLACES } from './catalog.js';
+import { ELSEWHERE, firstPlace, GROUPS, MAX_SPOTS, pictureOf, placeId, PLACES } from './catalog.js';
 import { countOf, useData, waitingForMe } from './data.jsx';
 import { go } from './router.js';
 
@@ -122,6 +122,22 @@ export function Choices({ legend, hidden, name, options, value, onChange, proble
   );
 }
 
+// Where someone spends most of their time. It is only a hint for who to ask first, and nobody else sees it.
+export const SPOTS_WHY = `Choose up to ${MAX_SPOTS}. If someone needs your item there, we ask you first. Nobody else sees this.`;
+export function SpotChoices({ legend, value, onChange, problem }) {
+  const change = (name) => onChange(value.includes(name) ? value.filter((v) => v !== name) : [...value, name]);
+  return (
+    <fieldset>
+      <legend>{legend ? <h2>{legend}</h2> : <span className="sr">Places</span>}</legend>
+      <div className="chips places">
+        {Object.values(PLACES).map(({ name }) => (
+          <label key={name} className="chip"><input type="checkbox" name="spots" checked={value.includes(name)} disabled={!value.includes(name) && value.length >= MAX_SPOTS} onChange={() => change(name)} /><span>{name}</span></label>))}
+      </div>
+      <Problem error={problem} />
+    </fieldset>
+  );
+}
+
 export function Switch({ label, note, on, onChange, picture, onOpen }) {
   const words = <><b>{label}</b>{note && <small>{note}</small>}</>;
   return (
@@ -135,26 +151,36 @@ export function Switch({ label, note, on, onChange, picture, onOpen }) {
 // The map, the places, and the exact spot. "place" is { id, spot }.
 export function usePlaceMap(place, onChange) {
   const mascot = useRef(null), choose = useRef(null), shown = useRef(place.id);
-  choose.current = (id) => onChange({ id, spot: PLACES[id].spot });
+  choose.current = (id) => onChange(firstPlace(id));
   useEffect(() => {
     if (shown.current !== place.id) jumpTo(mascot.current, place.id);
     shown.current = place.id;
     document.querySelectorAll('.map [data-place]').forEach((g) => g.classList.toggle('on', g.dataset.place === place.id));
   }, [place.id]);
-  const map = <Scene scene="map" className="stage green" html={campus(place.id)} play={(el) => {
+  const map = <Scene scene="map" className="stage green campus" html={campus(place.id)} play={(el) => {
     mascot.current = stand(el, place.id);
     idle(mascot.current);
     el.onclick = (event) => { const g = event.target.closest('[data-place]'); if (g) choose.current(g.dataset.place); };
   }} />;
   return { map, choose: (id) => choose.current(id) };
 }
-export function PlaceFields({ place, usual, onChange, choose }) {
+export function PlaceFields({ place, onChange, choose }) {
+  const { me, areas } = useData().home, here = me.spots.map(placeId), hostels = useId();
   return <>
     <Choices legend="Place" hidden name="place" className="chips places" value={place.id} onChange={choose}
-      options={Object.entries(PLACES).map(([id, { name }]) => [id, name, id === usual && 'Your usual place'])} />
-    <Field label="Exact spot" value={place.spot} maxLength={40} autoComplete="off" onChange={(e) => onChange({ ...place, spot: e.target.value })} />
+      options={Object.entries(PLACES).map(([id, { name }]) => [id, name, here.includes(id) && 'You are often here']).concat([[ELSEWHERE, 'Somewhere else']])} />
+    <Field label={place.id === ELSEWHERE ? 'Which place?' : 'Exact spot'} list={place.id === ELSEWHERE ? hostels : undefined} value={place.spot} maxLength={40} autoComplete="off" onChange={(e) => onChange({ ...place, spot: e.target.value })} />
+    <datalist id={hostels}>{areas.map((a) => <option key={a.id} value={a.name} />)}</datalist>
   </>;
 }
+
+// A list of places where people live. "none" is the first line, for example "The full campus".
+export const AreaField = ({ label, hint, none, areas, value, onChange, words = (name) => name }) => (
+  <Field label={label} hint={hint}>{(about) => (
+    <select {...about} value={value ?? ''} onChange={(e) => onChange(e.target.value ? +e.target.value : null)}>
+      <option value="">{none}</option>{areas.map((a) => <option key={a.id} value={a.id}>{words(a.name)}</option>)}
+    </select>)}</Field>
+);
 
 // Asks "are you sure?" in the button itself, for things that can't be undone.
 export function SureButton({ children, sure, onSure, ...rest }) {

@@ -1,21 +1,20 @@
-// Signing in, in at most three steps: email, the code we sent, and (the first time) name and meeting place.
+// Signing in, in at most three steps: email, the code we sent, and (the first time) name and places.
 import gsap from 'gsap';
 import { useEffect, useRef, useState } from 'react';
 import { call } from '../api.js';
 import { actor, peek } from '../art/scenes.js';
 import { Scene } from '../art/Scene.jsx';
-import { PLACES, placeText, readPlace } from '../catalog.js';
 import { useAction } from '../data.jsx';
 import { go } from '../router.js';
 import { waitingEmail } from '../storage.js';
-import { Choices, Field, Page, TextButton } from '../ui.jsx';
+import { AreaField, Choices, Field, Page, SPOTS_WHY, SpotChoices, TextButton } from '../ui.jsx';
 
 const WAIT = 60; // seconds before another code can be sent, the same as on the server
 
 export default function SignIn({ onSignedIn }) {
   const [email, setEmail] = useState(() => waitingEmail.read() ?? ''), [step, setStep] = useState(email ? 'code' : 'email');
   const [code, setCode] = useState(''), [news, setNews] = useState(''), [wait, setWait] = useState(0);
-  const [blocks, setBlocks] = useState([]), [person, setPerson] = useState({ name: '', blockId: null, place: readPlace('') });
+  const [blocks, setBlocks] = useState([]), [person, setPerson] = useState({ name: '', blockId: null, areaId: null, spots: [] }), [missing, setMissing] = useState('');
   const { run, busy, problem, setProblem } = useAction(), first = useRef(null), mascot = useRef(null);
 
   // After each step, go straight to the next box. Not on the first screen, so the keyboard doesn't hide it.
@@ -73,6 +72,7 @@ export default function SignIn({ onSignedIn }) {
     gsap.killTweensOf(mascot.current.s, 'lx,ly,turn');
     Object.assign(mascot.current.s, { ly: 1, turn: 0, lx: Math.min(event.target.value.length, 20) / 10 - 1 });
   };
+  const areas = blocks.find((b) => b.id === person.blockId)?.areas ?? [];
   const submit = (action) => (event) => { event.preventDefault(); action(); };
   const page = { bare: true, stage: <Scene scene="in" className="stage" html={`<div class="peek">${actor('peek-in')}</div>`} play={(el) => { mascot.current = peek(el); }} /> };
 
@@ -100,13 +100,14 @@ export default function SignIn({ onSignedIn }) {
   );
   return (
     <Page {...page} id="in" title="Tell us about you" lead="Other students see your name only after a yes.">
-      <form className="form" onSubmit={submit(() => checkCode(code, { name: person.name.trim(), blockId: person.blockId, place: placeText(person.place) }))} onInput={read}>
+      <form className="form" onSubmit={submit(() => (!person.spots.length ? setMissing('Choose at least one place.') : checkCode(code, { name: person.name.trim(), blockId: person.blockId, areaId: person.areaId, spots: person.spots })))} onInput={read}>
         <Field label="Your name" name="name" autoComplete="given-name" maxLength={40} required pattern=".*\S.*" title="Type your name"
           inputRef={first} value={person.name} onChange={(e) => setPerson({ ...person, name: e.target.value })} />
-        {blocks.length > 1 && <Choices legend="Your campus" name="block" className="chips two-up" value={person.blockId} onChange={(blockId) => setPerson({ ...person, blockId })} options={blocks.map((b) => [b.id, b.name])} />}
+        {blocks.length > 1 && <Choices legend="Your campus" name="block" className="chips two-up" value={person.blockId} onChange={(blockId) => setPerson({ ...person, blockId, areaId: null })} options={blocks.map((b) => [b.id, b.name])} />}
         {!blocks.length && <p className="bad">Anyone? is not open on a campus yet. Try the demo first.</p>}
-        <Choices legend="Where do you usually meet people?" name="place" className="chips places" value={person.place.id} onChange={(id) => setPerson({ ...person, place: { id, spot: PLACES[id].spot } })}
-          options={Object.entries(PLACES).map(([id, { name }]) => [id, name])} />
+        {areas.length > 0 && <AreaField label="Where do you live?" none="Not in a hostel" areas={areas} value={person.areaId} onChange={(areaId) => setPerson({ ...person, areaId })} />}
+        <SpotChoices legend="Where do you spend most of your time?" value={person.spots} problem={missing} onChange={(spots) => { setPerson({ ...person, spots }); setMissing(''); }} />
+        <p className="empty">{SPOTS_WHY}</p>
         {problem && <p className="bad" role="alert">{problem.message}</p>}
         <button className="go" disabled={busy || !person.blockId}>{busy ? 'Starting…' : 'Start'}</button>
       </form>

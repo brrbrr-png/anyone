@@ -111,6 +111,7 @@ h2 { font-size: 18px; font-weight: 650; margin-bottom: 10px }
 .stage.night { background: #000 }
 .rings { width: min(100%,390px); height: 300px }
 .stage.tall { height: 316px }
+.stage.campus { height: 312px }
 .stage.route { height: 372px; background: #fff; border-bottom: 1px solid var(--rule) }
 .route-box { position: relative; width: 350px; height: 360px; transform-origin: center }
 .route-box>svg { position: absolute; inset: 0; overflow: visible }
@@ -327,13 +328,37 @@ div.row:hover .pic svg { transform: none }
 .story b { font-weight: 600 }
 .story small { display: block; color: var(--quiet) }
 
+/* Finding each other before a meeting */
+.contact { display: grid; gap: 14px }
+.said { border: 2px solid #231F20; border-radius: 4px 14px 14px 14px; background: var(--bus); padding: 12px 14px; font-size: 18px }
+.said b::after { content: ':' }
+.said small { color: #231F20; white-space: nowrap }
+.say { display: flex; flex-wrap: wrap; gap: 8px }
+.say h2 { flex-basis: 100%; margin: 0 }
+.say button { min-height: 48px; padding: 0 16px; border: 2px solid var(--edge); border-radius: 12px; background: #fff; font-weight: 600 }
+
 /* The demo: phones next to each other on a computer, one at a time on a phone */
 .demo { padding: 24px 20px; display: grid; gap: 16px }
 .demo.intro { max-width: 560px; margin: 0 auto; min-height: 100dvh; align-content: center; gap: 22px }
-.demo header { display: grid; gap: 18px }
-.how { margin-top: 12px; padding-left: 22px; list-style: decimal; color: var(--quiet) }
-.demo-news { font-weight: 600 }
-.demo-news:empty { display: none }
+.do { display: grid; gap: 16px; background: var(--bus); border: 3px solid #231F20; border-radius: 18px; box-shadow: 5px 6px 0 #231F20; padding: 18px; animation: do-in .35s ease-out }
+@keyframes do-in { from { transform: translateY(-10px) } }
+@media(prefers-reduced-motion:reduce) { .do { animation: none } }
+.do-count { display: flex; align-items: baseline; gap: 8px; font-weight: 600 }
+.do-count b { font: 400 56px/1 var(--display) }
+.do-what { display: grid; gap: 12px; align-content: start }
+.do-now { font-weight: 700 }
+.do h2 { font: 400 28px/1.12 var(--display); letter-spacing: -.02em; margin: 0; text-wrap: balance }
+.do-news { background: #fff; border: 2px solid #231F20; border-radius: 12px; padding: 10px 14px; font-weight: 600 }
+.taps { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 0; counter-reset: tap }
+.taps li { counter-increment: tap; display: flex; align-items: center; gap: 8px; background: #231F20; color: #fff; border-radius: 12px; padding: 9px 16px 9px 9px; font-weight: 700; font-size: 18px }
+.taps li::before { content: counter(tap); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--bus); color: #231F20; font: 700 16px/1 'Special Gothic',sans-serif; letter-spacing: 0 }
+.taps .do-code { font: 400 34px/1 var(--display); letter-spacing: .1em }
+.do-more { display: grid; gap: 8px; align-content: start }
+.do-more button { min-height: 48px; padding: 0 18px; border: 2px solid #231F20; border-radius: 12px; background: #fff; font-weight: 600 }
+.do-more .quiet { background: none; border-color: transparent; text-decoration: underline }
+.pick .use { background: var(--bus); border-color: #231F20 }
+.here { display: inline-block; margin-left: 8px; background: var(--bus); border: 2px solid #231F20; border-radius: 99px; padding: 1px 10px; font-weight: 700 }
+.phones .use .glass { outline: 6px solid var(--bus); outline-offset: 3px }
 .pick { display: flex; gap: 8px; overflow-x: auto; padding: 4px }
 .pick button { flex: 1 0 auto; min-height: 46px; padding: 0 14px; border: 2px solid var(--edge); border-radius: 12px; background: #fff; font-weight: 600 }
 .pick [aria-pressed=true] { background: #231F20; border-color: #231F20; color: #fff }
@@ -346,11 +371,17 @@ div.row:hover .pic svg { transform: none }
 @media(min-width:900px) {
   .demo { max-width: 1680px; margin: 0 auto; padding: 32px }
   .demo.intro { max-width: 620px }
-  .demo header { grid-template-columns: 1fr auto; align-items: start }
+  .do { grid-template-columns: auto 1fr auto; gap: 28px; padding: 22px 28px }
+  .do-count { flex-direction: column; gap: 0; align-items: center }
+  .do-count b { font-size: 88px }
+  .do h2 { font-size: 36px }
+  .do-more { min-width: 240px }
   .pick { display: none }
   .phones { display: grid; grid-template-columns: repeat(auto-fill, minmax(292px, 1fr)); gap: 26px 20px }
   .phones figure { display: block }
   .glass { width: 292px; height: 606px; min-height: 0; box-shadow: 5px 6px 0 #231F20 }
   .glass iframe { width: 390px; height: 822px; transform: scale(.7385); transform-origin: 0 0 }
 }
+@media(min-width:900px) and (min-height:1000px) { .do { position: sticky; top: 12px; z-index: 5 } }
 .in-demo { scrollbar-width: none }
+.chip:has(:disabled) { opacity: .5; cursor: default }

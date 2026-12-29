@@ -1,12 +1,11 @@
 // My settings, and reporting something that went wrong.
 import { useEffect, useState } from 'react';
 import { call } from '../api.js';
-import { placeText, readPlace } from '../catalog.js';
 import { useAction, useData } from '../data.jsx';
 import { day, lower } from '../format.js';
 import { alertState, turnOff, turnOn } from '../push.js';
 import { go } from '../router.js';
-import { Choices, Field, Go, Page, PlaceFields, Problem, Row, Switch, usePlaceMap } from '../ui.jsx';
+import { AreaField, Choices, Field, Go, Page, Problem, Row, SPOTS_WHY, SpotChoices, Switch } from '../ui.jsx';
 import { Icon } from '../art/Scene.jsx';
 
 const Pin = ({ name }) => <i className="pic i"><Icon name={name} /></i>;
@@ -16,7 +15,7 @@ const ALERT_WORDS = {
 };
 
 export function Account() {
-  const { home: { me }, act, send, token, onSignedOut } = useData(), { run, busy, problem } = useAction();
+  const { home: { me, areas }, act, send, token, onSignedOut } = useData(), { run, busy, problem } = useAction();
   const [alerts, setAlerts] = useState('off'), [news, setNews] = useState('');
   useEffect(() => { alertState().then(setAlerts); }, []);
   const change = (body) => run(() => act('PATCH', '/me', body));
@@ -34,7 +33,7 @@ export function Account() {
       <Problem error={problem} />
       {me.blocked && <p className="bad" role="alert">Your account is blocked. Please talk to an admin.</p>}
       <div>
-        <Row to="/account/place" picture={<Pin name="map-pin" />} title="Usual meeting place" note={me.place || 'Choose one, so asking is quicker'} />
+        <Row to="/account/spots" picture={<Pin name="map-pin" />} title="Where you spend your time" note={me.spots.join(', ') || 'Choose, so we can ask you when you are near'} />
         {['on', 'off'].includes(alerts) ? <Switch label="Alerts on this phone" note={ALERT_WORDS[alerts]} on={alerts === 'on'} onChange={setAlertsOn} />
           : <Row title="Alerts on this phone" note={ALERT_WORDS[alerts]} />}
         {alerts === 'on' && <Row onClick={test} picture={<Pin name="bell" />} title="Send me a test alert" note={news} />}
@@ -43,20 +42,21 @@ export function Account() {
         <Switch label="I’m away" note={me.awayUntil ? `Until ${lower(day(me.awayUntil))}. Nobody can ask for your items` : 'Hide my items until I come back'} on={Boolean(me.awayUntil)}
           onChange={(on) => change({ awayUntil: on ? new Date(`${tomorrow}T08:00`) : null })} />
       </div>
+      {areas.length > 0 && <AreaField label="Where do you live?" hint="Some people ask only in their own hostel." none="Not in a hostel" areas={areas} value={me.areaId} onChange={(areaId) => change({ areaId })} />}
       {me.awayUntil && <Field label="I come back on" type="date" min={tomorrow} value={new Date(new Date(me.awayUntil) - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10)}
         onChange={(e) => e.target.value && change({ awayUntil: new Date(`${e.target.value}T08:00`) })} />}
-      {me.role === 'admin' && <Row to="/admin" picture={<Pin name="user" />} title="Admin" note="Reports, problems, and loans" />}
+      {me.role === 'admin' && <Row to="/admin" picture={<Pin name="user" />} title="Admin" note="Reports, loans, new items, and hostels" />}
       <div className="end"><Go plain disabled={busy} onClick={signOut}>Sign out</Go></div>
     </Page>
   );
 }
 
-export function UsualPlace() {
-  const { home, act } = useData(), { run, busy, problem } = useAction(), [place, setPlace] = useState(() => readPlace(home.me.place)), { map, choose } = usePlaceMap(place, setPlace);
-  const save = () => run(async () => { await act('PATCH', '/me', { place: placeText(place) }); go('/account', { replace: true }); });
+export function Spots() {
+  const { home, act } = useData(), { run, busy, problem } = useAction(), [spots, setSpots] = useState(home.me.spots);
+  const save = () => run(async () => { await act('PATCH', '/me', { spots }); go('/account', { replace: true }); });
   return (
-    <Page id="place" back="/account" title="Where do you usually meet?" lead="We suggest this place first. You can change it for each request." stage={map}>
-      <PlaceFields place={place} onChange={setPlace} choose={choose} />
+    <Page id="spots" back="/account" title="Where do you spend most of your time?" lead={SPOTS_WHY}>
+      <SpotChoices value={spots} onChange={setSpots} />
       <div className="end"><Problem error={problem} /><Go disabled={busy} onClick={save}>Save</Go></div>
     </Page>
   );

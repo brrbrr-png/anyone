@@ -11,9 +11,13 @@ export function day(date) {
 export const time = (date) => (daysAway(date) === 0 ? clockOf(date) : `${day(date)}, ${clockOf(date)}`);
 export const span = (from, to) => `${time(from)} to ${dayStart(from) === dayStart(to) ? clockOf(to) : time(to)}`;
 export const lasts = (minutes) => (minutes < 60 ? `${minutes} minutes` : `${+(minutes / 60).toFixed(1)} hour${minutes === 60 ? '' : 's'}`);
+// "Now, for 1 hour". An item that people keep has no time.
+export const nowFor = (ask) => (ask.consumable ? 'Now' : `Now, for ${lasts(ask.minutes)}`);
 export const people = (n) => (n === 1 ? '1 person' : `${n} people`);
 export const lower = (item) => (/^[A-Z]{2}|^Type-C/.test(item) ? item : item[0].toLowerCase() + item.slice(1)); // "HDMI cable" stays
 export const an = (item) => `${/^[aeiou]/i.test(item) ? 'an' : 'a'} ${lower(item)}`;
-// "Library, main door" becomes "the Library, main door", but "Block 14" stays.
-export const thePlace = (place) => (/^(the|block|hostel)\b/i.test(place) ? place : `the ${place}`).replace(/ (?=\d)/g, '\u00a0');
+// "Library, main door" becomes "the Library, main door", but "Food Court 1" stays.
+export const thePlace = (place) => (/^(library|student plaza)\b/i.test(place) ? `the ${place}` : place).replace(/ (?=\d)/g, '\u00a0');
 export const placeName = (place) => place.split(',')[0].trim();
+// My own request in one line, for the lists.
+export const askWords = (ask) => (ask.offers.length ? `${ask.offers[0].person} can help. Please answer` : ask.stillAsked ? 'Do you still need it?' : ask.quiet ? 'Still open. Nobody said yes yet' : `We asked ${people(ask.asked)}`);

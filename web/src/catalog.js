@@ -24,20 +24,25 @@ export const pictureOf = (item) => PICTURES[item] ?? 'parcel';
 
 export const POPULAR = ['Scientific calculator', 'Laptop charger', 'Lab coat', 'Umbrella'];
 
-// The places on the map: name, usual spot, x, y, and the colour of the roof. The sports ground has no roof.
+// The places on the map: name, usual spot, x, y, and the colour of the roof. The plaza is open, so it has no roof.
 export const PLACES = {
-  block14: { name: 'Block 14', spot: 'Main door', x: 62, y: 84, roof: RED },
-  library: { name: 'Library', spot: 'Main door', x: 180, y: 72, roof: PURPLE },
-  canteen: { name: 'Canteen', spot: 'Near the counter', x: 298, y: 84, roof: ORANGE },
-  lab: { name: 'Main lab', spot: 'Ground floor', x: 62, y: 178, roof: BLUE },
-  ground: { name: 'Sports ground', spot: 'Gate', x: 180, y: 186 },
-  gate: { name: 'Main gate', spot: 'Inside', x: 298, y: 178, roof: YELLOW },
+  library: { name: 'Library', spot: 'Main door', x: 62, y: 178, roof: PURPLE },
+  academic2: { name: 'Academic Block 2', spot: 'Main door', x: 121, y: 84, roof: RED },
+  academic4: { name: 'Academic Block 4', spot: 'Main door', x: 239, y: 84, roof: BLUE },
+  academic5: { name: 'Academic Block 5', spot: 'Main door', x: 298, y: 178, roof: YELLOW },
+  food1: { name: 'Food Court 1', spot: 'Near the counter', x: 121, y: 272, roof: ORANGE },
+  food2: { name: 'Food Court 2', spot: 'Near the counter', x: 239, y: 272, roof: PINK },
+  plaza: { name: 'Student Plaza', spot: 'In the middle', x: 180, y: 178 },
 };
-export const DEFAULT_PLACE = 'library';
+export const ELSEWHERE = 'other'; // a place that is not on the map, in the person's own words
+export const MAX_SPOTS = 3;       // the same as on the server
+export const placeId = (name) => Object.keys(PLACES).find((key) => PLACES[key].name === name.trim());
+export const firstPlace = (id = 'library') => ({ id, spot: PLACES[id]?.spot ?? '' });
 
 // A place is saved as text, such as "Library, main door". These two change it to { id, spot } and back.
-export const placeText = ({ id, spot }) => [PLACES[id].name, spot.trim()].filter(Boolean).join(', ').slice(0, 60);
+export const placeText = ({ id, spot }) => [PLACES[id]?.name, spot.trim()].filter(Boolean).join(', ').slice(0, 60);
 export function readPlace(text) {
-  const [name, ...rest] = (text ?? '').split(','), id = Object.keys(PLACES).find((key) => PLACES[key].name === name.trim());
-  return id ? { id, spot: rest.join(',').trim() } : { id: DEFAULT_PLACE, spot: PLACES[DEFAULT_PLACE].spot };
+  if (!text) return firstPlace();
+  const [name, ...rest] = text.split(','), id = placeId(name);
+  return id ? { id, spot: rest.join(',').trim() } : { id: ELSEWHERE, spot: text };
 }
