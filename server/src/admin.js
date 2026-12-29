@@ -4,7 +4,7 @@ import { finishAsk, lockAsk } from './asks.js';
 import { lockBooking, release, setStatus } from './bookings.js';
 import { logEvent, transaction } from './db.js';
 import { refuse } from './planner.js';
-import { fail } from './rules.js';
+import { checkNotOwnCase, fail } from './rules.js';
 
 // Admins can only act inside their own block.
 async function checkAdmin(db, adminId, userId = adminId) {
@@ -42,6 +42,9 @@ export async function reportPerson(pool, { reporterId, reportedId, reason, sawRe
   return report;
 }
 
+// What an admin reads about a private item.
+const SHOWN_NAME = `CASE WHEN t.discreet THEN 'Private item' ELSE t.name END`;
+
 // How many things wait for an admin. The bell shows it.
 export const adminWork = async (db, blockId) => (await db.query(
   `SELECT (SELECT count(*)::int FROM bookings b JOIN items i ON i.id = b.item_id JOIN users o ON o.id = i.owner_id WHERE b.status = 'disputed' AND o.block_id = $1) AS problems,
@@ -51,11 +54,11 @@ export const adminWork = async (db, blockId) => (await db.query(
 export async function adminOverview(pool, adminId) {
   await checkAdmin(pool, adminId);
   const { rows: reports } = await pool.query(
-    `SELECT r.id, r.reason, r.created_at, r.reported_id, u.name AS reported, w.name AS reporter, u.blocked
+    `SELECT r.id, r.reason, r.created_at, r.reported_id, u.name AS reported, w.name AS reporter, u.blocked, $1 IN (r.reporter_id, r.reported_id) AS mine -- then another admin decides
      FROM reports r JOIN users u ON u.id = r.reported_id JOIN users w ON w.id = r.reporter_id
      WHERE r.status = 'open' AND u.block_id = (SELECT block_id FROM users WHERE id = $1) ORDER BY r.id`, [adminId]);
   const { rows: bookings } = await pool.query(
-    `SELECT b.id, b.status, t.name AS item, t.consumable OR i.giveaway AS keep, o.name AS owner, o.id AS "ownerId", p.name AS borrower, p.id AS "borrowerId", lower(b.during) AS starts, upper(b.during) AS ends,
+    `SELECT b.id, b.status, ${SHOWN_NAME} AS item, $1 IN (b.borrower_id, i.owner_id) AS mine, t.consumable OR i.giveaway AS keep, o.name AS owner, o.id AS "ownerId", p.name AS borrower, p.id AS "borrowerId", lower(b.during) AS starts, upper(b.during) AS ends,
             (SELECT json_agg(json_build_object('what', e.what, 'note', e.note, 'at', e.at) ORDER BY e.id)
              FROM events e WHERE e.booking_id = b.id) AS history
      FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
@@ -64,7 +67,7 @@ export async function adminOverview(pool, adminId) {
      ORDER BY array_position(ARRAY['disputed', 'late', 'out', 'held'], b.status), b.id`, [adminId]);
   // Everyone who can't borrow until an admin allows it.
   const { rows: stopped } = await pool.query(
-    `SELECT u.id, u.name, u.blocked, (SELECT string_agg(t.name, ', ') FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
+    `SELECT u.id, u.name, u.blocked, u.id = $1 AS mine, (SELECT string_agg(${SHOWN_NAME}, ', ') FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
               WHERE b.borrower_id = u.id AND b.status = 'lost' AND NOT b.forgiven) AS lost
      FROM users u WHERE u.block_id = (SELECT block_id FROM users WHERE id = $1)
        AND (u.blocked OR EXISTS (SELECT 1 FROM bookings WHERE borrower_id = u.id AND status = 'lost' AND NOT forgiven)) ORDER BY u.name`, [adminId]);
@@ -79,6 +82,7 @@ export function dismissReport(pool, { reportId, adminId }) {
     const { rows: [report] } = await db.query(`SELECT * FROM reports WHERE id = $1 AND status = 'open' FOR UPDATE`, [reportId]);
     if (!report) fail('NOT_FOUND', 'This report is already closed.');
     await checkAdmin(db, adminId, report.reported_id);
+    checkNotOwnCase(adminId, report.reporter_id, report.reported_id);
     await db.query(`UPDATE reports SET status = 'dismissed', handled_by = $2 WHERE id = $1`, [reportId, adminId]);
   });
 }
@@ -88,6 +92,7 @@ export function adminRelease(pool, { bookingId, adminId, note }) {
   return transaction(pool, async (db) => {
     const booking = await lockBooking(db, bookingId);
     await checkAdmin(db, adminId, booking.owner_id);
+    checkNotOwnCase(adminId, booking.owner_id, booking.borrower_id);
     if (booking.status !== 'held') fail('TOO_LATE', 'This item is not waiting for pickup.');
     await release(db, booking, { actor: adminId, note });
   });
@@ -97,6 +102,7 @@ export function adminRelease(pool, { bookingId, adminId, note }) {
 export function allowPerson(pool, { userId, adminId }) {
   return transaction(pool, async (db) => {
     await checkAdmin(db, adminId, userId);
+    checkNotOwnCase(adminId, userId);
     await db.query('UPDATE users SET blocked = false WHERE id = $1', [userId]);
     await db.query(`UPDATE bookings SET forgiven = true WHERE borrower_id = $1 AND status = 'lost'`, [userId]);
   });

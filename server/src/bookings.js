@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { openAsk, reopenAsk } from './asks.js';
 import { logEvent, transaction } from './db.js';
 import { OWNER_OUT, refuse, sameModel, takeTurn, usableUnits } from './planner.js';
-import { ANSWER_HOURS, ANSWER_MINUTES, checkCanBorrow, COLLECT_SECONDS, fail, HANDOVER_SECONDS, LATE_MINUTES, MAX_PLACES, MAX_UPCOMING, MAX_WRONG_CODES, START_REMIND_MINUTES } from './rules.js';
+import { ANSWER_HOURS, ANSWER_MINUTES, checkCanBorrow, checkNotOwnCase, COLLECT_SECONDS, fail, HANDOVER_SECONDS, LATE_MINUTES, MAX_PLACES, MAX_UPCOMING, MAX_WRONG_CODES, NEVER_WITH, START_REMIND_MINUTES } from './rules.js';
 
 // Lock first, read second. If we did both at once and the planner switched the unit while we waited,
 // PostgreSQL would still look for the old item and find nothing.
@@ -42,8 +42,9 @@ export async function bookAhead(pool, userId, { itemId, typeId, model = null, no
 
       if (typeId) {
         await takeTurn(db, user.block_id, typeId);
+        const never = (await db.query(NEVER_WITH('$1::int'), [userId])).rows.map((r) => r.id);
         units = (await usableUnits(db, user.block_id, typeId))
-          .filter((u) => u.owner !== userId && (!area || u.area === area) && (model == null || sameModel(u.model, model))).map((u) => u.id);
+          .filter((u) => u.owner !== userId && !never.includes(u.owner) && (!area || u.area === area) && (model == null || sameModel(u.model, model))).map((u) => u.id);
         if (!units.length) fail('NOT_BOOKABLE', `Nobody ${area ? 'there ' : ''}has ${model == null ? 'one of these' : 'this model'} to book right now.${area ? ' You can look in the full campus.' : ''}`);
         itemId = await freeUnit(db, units, start, end);
         if (!itemId) return null; // answered below, after this connection is given back
@@ -54,7 +55,7 @@ export async function bookAhead(pool, userId, { itemId, typeId, model = null, no
              OR (b.status = 'out' AND upper(b.during) < now()))) AS not_back
          FROM items i JOIN item_types t ON t.id = i.type_id JOIN users o ON o.id = i.owner_id JOIN blocks bl ON bl.id = o.block_id
          WHERE i.id = $1 AND i.active AND i.bookable AND NOT t.discreet AND NOT t.consumable
-           AND o.block_id = $2 AND NOT o.blocked FOR SHARE OF i`, [itemId, user.block_id]);
+           AND o.block_id = $2 AND NOT o.blocked AND o.id NOT IN (${NEVER_WITH('$3::int')}) FOR SHARE OF i`, [itemId, user.block_id, userId]);
       if (!item) fail('NOT_BOOKABLE', 'This item cannot be booked ahead.');
       if (item.owner_id === userId) fail('YOUR_OWN', 'This one is already yours.');
       if (item.not_back) fail('NOT_BACK', 'This item has not come back yet, so it cannot be booked.');
@@ -67,10 +68,10 @@ export async function bookAhead(pool, userId, { itemId, typeId, model = null, no
         `INSERT INTO bookings (item_id, borrower_id, during, collect_by, any_unit, model, start_reminded, note, place, area_id, confirmed_at, answer_by)
          VALUES ($1, $2, tstzrange($3, $4), $3::timestamptz + make_interval(secs => $5), $6, $7, $3 <= now() + make_interval(mins => $8), $11, $12, $13,
            NULL, -- the owner is always asked first
-           least(now() + make_interval(hours => $9), -- they have until shortly before the start
-             greatest(now() + make_interval(mins => $10), $3::timestamptz - make_interval(mins => $8)))) RETURNING id`,
+           least(now() + make_interval(secs => $9), -- they have until shortly before the start
+             greatest(now() + make_interval(secs => $10), $3::timestamptz - make_interval(mins => $8)))) RETURNING id`,
         [itemId, userId, start, end, COLLECT_SECONDS / item.speedup, Boolean(typeId), typeId ? model : null, START_REMIND_MINUTES,
-          ANSWER_HOURS, ANSWER_MINUTES, note, place, typeId ? area : null]);
+          ANSWER_HOURS * 3600 / item.speedup, ANSWER_MINUTES * 60 / item.speedup, note, place, typeId ? area : null]);
       await logEvent(db, { booking: booking.id, actor: userId, what: 'booked' });
       return { bookingId: booking.id };
     });
@@ -380,6 +381,7 @@ export function settleBooking(pool, { bookingId, adminId, outcome, note }) {
       `SELECT 1 FROM users a JOIN users o ON o.block_id = a.block_id WHERE a.id = $1 AND a.role = 'admin' AND o.id = $2`,
       [adminId, booking.owner_id]);
     if (!isAdmin) fail('ADMIN_ONLY', 'Only an admin can settle this.');
+    checkNotOwnCase(adminId, booking.owner_id, booking.borrower_id);
     if (!['out', 'late', 'disputed'].includes(booking.status)) fail('NOT_OUT', 'This item is not out right now.');
     await setStatus(db, booking, outcome, { actor: adminId, note });
     if (outcome === 'lost') await db.query('UPDATE items SET active = false WHERE id = $1', [booking.item_id]);

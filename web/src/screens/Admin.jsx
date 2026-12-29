@@ -23,12 +23,12 @@ export function Admin() {
           {!data.reports.length && <p className="empty">No open reports.</p>}
           {data.reports.map((r) => (
             <article className="card" key={r.id}><p><b>{r.reported}</b>, reported by {r.reporter}</p><p className="quote">{r.reason}</p>
-              <div className="two"><Go plain disabled={busy} onClick={() => does(`/reports/${r.id}/dismiss`)}>Close report</Go>
-                <SureButton disabled={busy} sure={`Yes, block ${r.reported}`} onSure={() => does(`/people/${r.reported_id}/block`)}>Block {r.reported}</SureButton></div></article>))}
+              {r.mine ? <p className="empty">This is about you, so another admin must decide it.</p> : <div className="two"><Go plain disabled={busy} onClick={() => does(`/reports/${r.id}/dismiss`)}>Close report</Go>
+                <SureButton disabled={busy} sure={`Yes, block ${r.reported}`} onSure={() => does(`/people/${r.reported_id}/block`)}>Block {r.reported}</SureButton></div>}</article>))}
         </section>
         {data.stopped.length > 0 && <section><h2>Cannot borrow now</h2>
           {data.stopped.map((p) => <Row key={p.id} title={p.name} note={[p.blocked && 'Blocked', p.lost && `Lost: ${p.lost}`].filter(Boolean).join('. ')}
-            end={<button type="button" className="text" disabled={busy} onClick={() => does(`/people/${p.id}/allow`)}>Allow again</button>} />)}</section>}
+            end={!p.mine && <button type="button" className="text" disabled={busy} onClick={() => does(`/people/${p.id}/allow`)}>Allow again</button>} />)}</section>}
         {data.suggestions.length > 0 && <section className="stack"><h2>New items</h2>
           {data.suggestions.map((s) => <Suggestion key={s.id} s={s} busy={busy} answer={async (body) => { await does(`/suggestions/${s.id}`, body); loadTypes(); }} />)}</section>}
         <section className="stack"><h2>Open loans</h2>
@@ -49,12 +49,13 @@ function Loan({ b, does, busy }) {
     <details className="card">
       <summary><b>{b.item}</b><span className={`badge ${['disputed', 'late'].includes(b.status) ? 'yes' : ''}`}>{STATUS[b.status]}</span><small>From {b.owner} to {b.borrower}. {b.keep ? time(b.starts) : span(b.starts, b.ends)}</small></summary>
       <ol className="story">{(b.history ?? []).map((e, i) => <li key={i}><b>{EVENT[e.what] ?? e.what}</b>{e.note && `: ${lower(e.note)}`}<small>{time(e.at)}</small></li>)}</ol>
+      {b.mine ? <p className="empty">This is about you, so another admin must decide it.</p> : <>
       <Field label="Your reason" hint="We keep it with the loan." maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
       <div className="two">
         {b.status === 'held' ? <Go plain disabled={!ready} onClick={() => does(`/bookings/${b.id}/release`, { note })}>Free the item</Go> : <>
           <Go plain disabled={!ready} onClick={() => does(`/bookings/${b.id}/settle`, { outcome: 'returned', note })}>It came back</Go>
           <Go plain disabled={!ready} onClick={() => does(`/bookings/${b.id}/settle`, { outcome: 'lost', note })}>It is lost</Go></>}
-      </div>
+      </div></>}
     </details>
   );
 }

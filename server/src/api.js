@@ -46,7 +46,7 @@ function awayDate(value) {
   return date > Date.now() && date < Date.now() + 366 * 86_400_000 ? date : fail('BAD_INPUT', 'Choose a day in the next year.');
 }
 
-const STATUS = { NOT_SIGNED_IN: 401, NOT_YOURS: 403, NOT_ASKED: 403, ADMIN_ONLY: 403, DEMO_ONLY: 403, BLOCKED: 403, NOT_FOUND: 404, SLOW_DOWN: 429, TOO_SOON: 429 };
+const STATUS = { NOT_SIGNED_IN: 401, NOT_YOURS: 403, NOT_ASKED: 403, ADMIN_ONLY: 403, OWN_CASE: 403, DEMO_ONLY: 403, BLOCKED: 403, NOT_FOUND: 404, SLOW_DOWN: 429, TOO_SOON: 429 };
 const statusOf = (code) => STATUS[code] ?? (code.startsWith('BAD_') ? 400 : 409);
 
 // Limits how often one address can do something in an hour. The limits are generous, because everyone

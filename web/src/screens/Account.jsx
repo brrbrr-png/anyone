@@ -73,7 +73,7 @@ export function Report({ title, lead, options, path, body = {}, field, back }) {
     if (!why) return setMissing('Choose one.');
     run(async () => { await act('POST', path, { ...body, [field]: [why, more.trim()].filter(Boolean).join(': ') }); setSent(true); });
   };
-  if (sent) return <Page id="sent" back={back} title="We sent it to the admin" lead="An admin reads every report."><div className="end"><Go onClick={() => go(back)}>OK</Go></div></Page>;
+  if (sent) return <Page id="sent" back={back} title="We sent it to the admin" lead="An admin reads every report. We do not match you two again."><div className="end"><Go onClick={() => go(back)}>OK</Go></div></Page>;
   return (
     <Page id="problem" back={back} title={title} lead={lead}>
       <form className="form" onSubmit={send}>

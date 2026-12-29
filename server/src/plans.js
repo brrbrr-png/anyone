@@ -4,7 +4,7 @@
 //   someone says no or nothing   nothing changes, and we look for another plan without them
 import { logEvent, transaction } from './db.js';
 import { findPlan, fits, NEEDS_UNIT, OWNER_OUT, takeTurn, usableUnits } from './planner.js';
-import { ANSWER_MINUTES, fail } from './rules.js';
+import { ANSWER_MINUTES, fail, NEVER_WITH } from './rules.js';
 
 const HOURS_AHEAD = 6;       // if an item is late, later bookings can wait, because it may still come back
 const NOTICE_MINUTES = 30;   // nobody else is asked to move this close to their start time
@@ -75,7 +75,8 @@ async function lockAndRead(db, targetId, units) {
                 WHERE m.booking_id = b.id AND p.booking_id <> b.id AND ${NO('borrower_yes')}) AS "canMove",
             ARRAY(SELECT owner_id FROM refusals WHERE booking_id = b.id
               UNION SELECT i.owner_id FROM plan_moves m JOIN plans p ON p.id = m.plan_id JOIN items i ON i.id = m.to_item_id
-                WHERE m.booking_id = b.id AND (${NO('owner_yes')} OR ${NO('borrower_yes')})) AS refused
+                WHERE m.booking_id = b.id AND (${NO('owner_yes')} OR ${NO('borrower_yes')})
+              UNION ${NEVER_WITH('b.borrower_id')}) AS refused
      FROM bookings b
      WHERE (b.id = $1 AND b.status = 'held') OR (b.item_id = ANY($2) AND b.status IN ('held', 'out', 'late'))`,
     [targetId, ids, NOTICE_MINUTES]);

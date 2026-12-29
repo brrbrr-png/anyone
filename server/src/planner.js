@@ -12,7 +12,7 @@ export const sameModel = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 // Can this booking use this unit? Whether the unit is free at that time is a separate question.
 export const fits = (booking, unit) => unit.id !== booking.unit && unit.owner !== booking.borrower
-  && !booking.refused?.includes(unit.owner)                          // this owner already said no
+  && !booking.refused?.includes(unit.owner)                          // this owner already said no, or one of them reported the other
   && (booking.model == null || sameModel(unit.model, booking.model)) // they can only use this model
   && (booking.area == null || unit.area === booking.area)            // they look only there
   && !(unit.awayUntil > booking.from);                               // the owner isn't back yet

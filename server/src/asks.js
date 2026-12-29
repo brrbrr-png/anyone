@@ -4,7 +4,7 @@
 // (SELECT ... FOR UPDATE), so the second person waits and then sees that it's sorted.
 import { logEvent, transaction } from './db.js';
 import { addItem } from './items.js';
-import { AGAIN_SECONDS, checkCanBorrow, COLLECT_SECONDS, DAILY_ASKS, fail, LATE_OFFER_HOURS, MAX_OFFERS, MAX_ROUNDS, NEAR_HOURS, OFFER_SECONDS, QUIET_SECONDS, ROUND_SECONDS,
+import { AGAIN_SECONDS, checkCanBorrow, COLLECT_SECONDS, DAILY_ASKS, fail, LATE_OFFER_HOURS, MAX_OFFERS, MAX_ROUNDS, NEAR_HOURS, NEVER_WITH, OFFER_SECONDS, QUIET_SECONDS, ROUND_SECONDS,
   STILL_SECONDS } from './rules.js';
 import { blockAverage, chooseHelpers, chooseNear, whyMe } from './who-to-ask.js';
 
@@ -93,7 +93,8 @@ async function startRound(db, ask) {
      WHERE u.block_id = $3 AND ($12::int IS NULL OR u.area_id = $12) AND u.id <> $4 AND NOT u.quiet AND NOT u.blocked AND ${AT_HOME} AND (u.discreet_helper OR NOT $5)
        AND (past.today < $6 OR $9) -- a judge may try the demo many times
        AND NOT EXISTS (SELECT 1 FROM pings WHERE ask_id = $7 AND user_id = u.id)
-       AND NOT EXISTS (SELECT 1 FROM refusals WHERE booking_id = $8 AND owner_id = u.id)`,
+       AND NOT EXISTS (SELECT 1 FROM refusals WHERE booking_id = $8 AND owner_id = u.id)
+       AND u.id NOT IN (${NEVER_WITH('$4')})`,
     [ask.type_id, ask.minutes, ask.block_id, ask.asker_id, ask.discreet, DAILY_ASKS, ask.id, ask.replaces_booking, ask.demo, ask.model,
       ask.place.split(',')[0].trim().toLowerCase(), ask.area_id]);
   if (!people.length) return ask.quiet_since ? stayQuiet(db, ask) : goQuiet(db, ask, ask.round ? 'Nobody else to ask' : 'Nobody here has one free');
@@ -199,6 +200,7 @@ export function acceptAsk(pool, { askId, userId, place = null }) {
     const { rows: [asked] } = await db.query(
       'SELECT p.status, p.volunteer FROM pings p JOIN users u ON u.id = p.user_id WHERE p.ask_id = $1 AND p.user_id = $2 AND NOT u.blocked', [askId, userId]);
     if (!asked) await checkCanVolunteer(db, ask, userId);
+    await checkMayMatch(db, ask, userId);
 
     // Returned rather than thrown, so their kind yes is still saved.
     if (ask.status !== 'open' && !ask.openToOffers) {
@@ -224,6 +226,10 @@ export function acceptAsk(pool, { askId, userId, place = null }) {
   });
 }
 
+// One of them reported the other. The answer does not say so.
+const checkMayMatch = async (db, ask, helperId) => (await db.query(`SELECT 1 WHERE $1::int IN (${NEVER_WITH('$2::int')})`, [helperId, ask.asker_id])).rowCount
+  && fail('TOO_LATE', 'This request is already finished.');
+
 const freeItem = async (db, ask, ownerId) => (await db.query(
   `SELECT i.id FROM items i WHERE i.owner_id = $1 AND i.type_id = $3 AND ${rightModel('$4')} AND ${FREE_NOW}
    ORDER BY ${bestFirst('$4')}`, [ownerId, ask.minutes, ask.type_id, ask.model])).rows[0];
@@ -246,7 +252,8 @@ async function bookFrom(db, ask, ownerId, place) {
 // for this. Private items never show, and there are no names.
 const ON_THE_BOARD = `a.status = 'open' AND NOT t.discreet AND asker.block_id = $1 AND a.asker_id <> $2
   AND (a.area_id IS NULL OR a.area_id = (SELECT area_id FROM users WHERE id = $2))
-  AND NOT EXISTS (SELECT 1 FROM pings WHERE ask_id = a.id AND user_id = $2 AND status = 'refused')`;
+  AND NOT EXISTS (SELECT 1 FROM pings WHERE ask_id = a.id AND user_id = $2 AND status = 'refused')
+  AND a.asker_id NOT IN (${NEVER_WITH('$2')})`;
 const BOARD = `asks a JOIN item_types t ON t.id = a.type_id JOIN users asker ON asker.id = a.asker_id WHERE ${ON_THE_BOARD}`;
 
 export const openRequests = async (pool, user) => (await pool.query(
@@ -288,6 +295,7 @@ export function answerOffer(pool, { askId, userId, helperId, yes }) {
        WHERE p.ask_id = $1 AND p.user_id = $2 AND p.status = 'offered' AND NOT u.blocked`, [askId, helperId]);
     if (!offer || (ask.status !== 'open' && !ask.openToOffers)) fail('TOO_LATE', 'This offer has ended.');
     if (!yes) return endOffer(db, askId, helperId, 'offer_refused', 'refused');
+    await checkMayMatch(db, ask, helperId);
     const { bookingId } = await bookFrom(db, ask, helperId, offer.place);
     await logEvent(db, { ask: askId, booking: bookingId, actor: userId, what: 'offer_taken' });
     return { bookingId };
@@ -321,7 +329,7 @@ export async function seeAsk(pool, { askId, userId }) {
      FROM asks a JOIN item_types t ON t.id = a.type_id JOIN users asker ON asker.id = a.asker_id JOIN users me ON me.id = $2
      LEFT JOIN pings p ON p.ask_id = a.id AND p.user_id = $2
      WHERE a.id = $1 AND (p.user_id IS NOT NULL OR (NOT t.discreet AND asker.block_id = me.block_id AND a.asker_id <> $2
-       AND (a.area_id IS NULL OR a.area_id = me.area_id)))`, [askId, userId]);
+       AND (a.area_id IS NULL OR a.area_id = me.area_id))) AND a.asker_id NOT IN (${NEVER_WITH('$2')})`, [askId, userId]);
   if (!ask) fail('NOT_ASKED', 'You were not asked about this one.');
   return ask.mine || ask.status === 'open' ? ask : { id: ask.id, status: ask.status };
 }
@@ -362,7 +370,8 @@ export async function reopenAsk(db, askId, helperId) {
   if (helperId) await db.query(`UPDATE pings SET status = 'ignored' WHERE ask_id = $1 AND user_id = $2`, [askId, helperId]);
   const { rowCount: willing } = await db.query(
     `UPDATE pings p SET status = 'waiting', sent_at = now() FROM users u
-     WHERE p.ask_id = $1 AND u.id = p.user_id AND NOT u.quiet AND NOT u.blocked AND ${AT_HOME} AND p.status IN ('cleared', 'too_late')`, [askId]);
+     WHERE p.ask_id = $1 AND u.id = p.user_id AND NOT u.quiet AND NOT u.blocked AND ${AT_HOME} AND p.status IN ('cleared', 'too_late')
+       AND u.id NOT IN (${NEVER_WITH('$2::int')})`, [askId, ask.asker_id]);
   await logEvent(db, { ask: askId, what: 'reopened' });
   if (!willing) return void await startRound(db, { ...ask, quiet_since: null });
   await waitForAnswers(db, ask, ask.round);

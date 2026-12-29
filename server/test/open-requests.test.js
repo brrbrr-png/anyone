@@ -96,7 +96,8 @@ test('three open offers for one person, and none for a blocked person or a close
 test('both sides can report: the reader a rude request, the borrower a fake offer', async () => {
   const { b, ravi, id } = await openAsk({ helpers: 0 });
   await reportAsk(pool, { askId: id, reporterId: ravi.id, reason: 'rude' });
-  await assert.rejects(reportPerson(pool, { reporterId: b.asha.id, reportedId: ravi.id, reason: 'fake' }), code('CANNOT_REPORT'));
-  await offer(id, ravi);
-  await reportPerson(pool, { reporterId: b.asha.id, reportedId: ravi.id, reason: 'fake' });
+  const fake = await b.addUser('fake'), reportFake = () => reportPerson(pool, { reporterId: b.asha.id, reportedId: fake.id, reason: 'fake' });
+  await assert.rejects(reportFake(), code('CANNOT_REPORT')); // they have nothing to do with each other yet
+  await offer(id, fake);
+  await reportFake();
 });

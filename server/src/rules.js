@@ -35,6 +35,16 @@ export class RuleError extends Error {
 
 export const fail = (code, message, details) => { throw new RuleError(code, message, details); };
 
+// Everyone who reported this person, or whom this person reported. The app never matches them again, also after an
+// admin closed the report. A loan that they already have goes on.
+export const NEVER_WITH = (person) => `SELECT CASE WHEN reporter_id = ${person} THEN reported_id ELSE reporter_id END AS id
+  FROM reports WHERE ${person} IN (reporter_id, reported_id)`;
+
+// An admin never decides about themselves.
+export const checkNotOwnCase = (adminId, ...people) => {
+  if (people.includes(adminId)) fail('OWN_CASE', 'This is about you, so another admin must decide it.');
+};
+
 // Locks the person's row, so two requests from the same person are handled one after the other.
 export async function checkCanBorrow(db, userId) {
   const { rows: [user] } = await db.query('SELECT * FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
