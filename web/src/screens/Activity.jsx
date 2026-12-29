@@ -11,7 +11,7 @@ function words(b, lent) {
   if (b.looking && b.started) return lent ? 'Is it back from the last person?' : 'It is not back yet';
   if (b.looking) return 'We are looking for another one';
   if (b.handoverAsked) return b.myHandover === null ? 'Did you meet? Please answer' : `Waiting for ${b.person}`;
-  if (!b.confirmed) return `${span(b.starts, b.ends)}. ${lent ? 'Needs your answer' : `Waiting for ${b.person}`}`;
+  if (!b.confirmed) return `${span(b.starts, b.ends)}. ${lent ? 'Needs your answer' : 'Waiting for the owner'}`;
   return b.started ? `${lent ? `${b.person} comes` : `Meet ${b.person}`} by ${time(b.collectBy)}` : span(b.starts, b.ends);
 }
 

@@ -180,9 +180,9 @@ test('nothing moves until all four people said yes, and each of them sees their 
   const waiting = await questions(pool);
   assert.deepEqual(waiting.map((q) => [q.bookingId, q.role, q.userId]), [
     [asha, 'borrower', b.asha.id], [asha, 'owner', b.owners[1].id], [ravis, 'borrower', ravi.id], [ravis, 'owner', b.owners[2].id]]);
-  const seen = async (person) => (await home(pool, SECRET, person)).plans.map((p) => [p.bookingId, p.role, p.person, p.toHelpSomeone]);
-  assert.deepEqual(await seen(ravi), [[ravis, 'borrower', 'helper2', true]]);
-  assert.deepEqual(await seen(b.owners[1]), [[asha, 'owner', 'asha', false]]);
+  const seen = async (person) => (await home(pool, SECRET, person)).plans.map((p) => [p.bookingId, p.role, p.person, p.toHelpSomeone]); // no names before the yes
+  assert.deepEqual(await seen(ravi), [[ravis, 'borrower', undefined, true]]);
+  assert.deepEqual(await seen(b.owners[1]), [[asha, 'owner', undefined, false]]);
   assert.deepEqual(await seen(b.owners[0]), []);
 
   const { rows: [event] } = await pool.query(`SELECT * FROM events WHERE what = 'plan_asked' AND booking_id = $1`, [asha]);

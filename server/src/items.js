@@ -1,7 +1,7 @@
 // The things people can lend.
 import { GROUPS } from '../db/item-types.js';
 import { transaction } from './db.js';
-import { fail, MAX_SUGGESTIONS } from './rules.js';
+import { fail, MAX_SUGGESTIONS, NEVER_WITH } from './rules.js';
 
 // The list for everyone, and what this campus added itself.
 export const itemTypes = async (pool, blockId) => (await pool.query(
@@ -93,10 +93,11 @@ export function removeItem(pool, userId, itemId) {
 
 // What can be booked ahead in my block, and when it is already taken. It never says who booked it, or that an owner is away.
 export const bookableItems = async (pool, user) => (await pool.query(
-  `SELECT i.id, i.type_id AS "typeId", t.name, i.model, i.club, o.name AS owner,
+  `SELECT i.id, i.type_id AS "typeId", t.name, i.model, i.club,
           EXISTS (SELECT 1 FROM bookings WHERE item_id = i.id AND status IN ('late', 'disputed')) AS "notBack",
           COALESCE((SELECT json_agg(json_build_object('from', lower(during), 'to', upper(during)) ORDER BY lower(during))
                     FROM taken WHERE item_id = i.id), '[]') AS taken
    FROM items i JOIN item_types t ON t.id = i.type_id JOIN users o ON o.id = i.owner_id
    WHERE o.block_id = $1 AND i.owner_id <> $2 AND i.active AND i.bookable AND NOT o.blocked AND NOT t.discreet AND NOT t.consumable
+     AND o.id NOT IN (${NEVER_WITH('$2')})
    ORDER BY i.club IS NULL, t.name, i.id`, [user.block_id, user.id])).rows;

@@ -86,7 +86,7 @@ const toAdmins = async (pool, personId, title) => (await pool.query(
 
 async function alertsForBooking(pool, event) {
   const { rows: [b] } = await pool.query(
-    `SELECT b.*, lower(b.during) AS starts, upper(b.during) AS ends, i.owner_id, ${ITEM_NAME} AS type, o.name AS owner, p.name AS borrower, i.note AS item_note, t.consumable OR i.giveaway AS keep,
+    `SELECT b.*, lower(b.during) AS starts, upper(b.during) AS ends, i.owner_id, ${ITEM_NAME} AS type, t.discreet, o.name AS owner, p.name AS borrower, i.note AS item_note, t.consumable OR i.giveaway AS keep,
             COALESCE(NULLIF(b.place, ''), CASE WHEN o.room <> '' THEN 'Room ' || o.room END, '') AS meet,
             (SELECT owner_id FROM items WHERE id = $2) AS old_owner_id, ${UNIT_LOST} AS unit_lost
      FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
@@ -95,69 +95,73 @@ async function alertsForBooking(pool, event) {
   const both = (title, body) => [b.borrower_id, b.owner_id].filter((id) => id !== event.actor_id).map((id) => to(id, title, body));
 
   const sender = event.actor_id === b.owner_id ? b.owner : b.borrower;
+  // A private item has no name and no description here either, because others can see a locked phone.
+  const item = b.discreet ? 'the item' : `"${b.type}"`, itsItem = b.discreet ? 'The item' : item, yours = b.discreet ? 'your item' : `your ${item}`;
+  const about = b.discreet ? '' : quote(b.item_note);
 
   switch (event.what) {
-    case 'accepted': return [to(b.borrower_id, `${b.owner} said yes!`, `Pick up "${b.type}" by ${time(b.collect_by)}.${b.keep ? ' You can keep it.' : ''}${spot(b.meet)}${quote(b.item_note)}`)];
+    case 'accepted': return [to(b.borrower_id, `${b.owner} said yes!`, `Pick up ${item} by ${time(b.collect_by)}.${b.keep ? ' You can keep it.' : ''}${spot(b.meet)}${about}`)];
     case 'booked': return [
-      to(b.owner_id, `Can you lend "${b.type}" to ${b.borrower}?`, `From ${time(b.starts)} to ${time(b.ends)}.${spot(b.place)}${quote(b.note)} Please answer in the app by ${time(b.answer_by)}.`)];
-    case 'confirmed': return [to(b.borrower_id, `${b.owner} said yes`, `"${b.type}" is yours from ${time(b.starts)} to ${time(b.ends)}.${spot(b.meet)}${quote(b.item_note)}`)];
+      to(b.owner_id, `Can you lend ${yours}?`, `From ${time(b.starts)} to ${time(b.ends)}.${spot(b.place)}${quote(b.note)} Please answer in the app by ${time(b.answer_by)}.`)];
+    case 'confirmed': return [to(b.borrower_id, `${b.owner} said yes`, `${itsItem} is yours from ${time(b.starts)} to ${time(b.ends)}.${spot(b.meet)}${about}`)];
     case 'offer_taken': return [to(b.owner_id, `${b.borrower} still needs it`, `Please bring it by ${time(b.collect_by)}.${spot(b.meet)}`)];
     case 'message': return both(`${sender}: ${event.note}`, `${b.status === 'held' ? `The pickup is by ${time(b.collect_by)}.` : 'It is about the return.'}${spot(b.meet)}`);
     case 'place_asked': return both(`${sender} wants to meet at another place`, `${event.note}? Please answer in the app.`);
     case 'place_agreed': return both(`${sender} agreed`, `The new meeting place is: ${event.note}.`);
     case 'place_kept': return both(`${sender} wants to keep the old place`, b.meet ? `Meet at: ${b.meet}.` : 'You can suggest another one.');
     case 'check': return b.check_by === null ? [] : [
-      to(b.owner_id, 'Is this still OK?', `${b.borrower} comes for your "${b.type}" at ${time(b.starts)}. Please tap yes or "I can't" in the app.`)];
+      to(b.owner_id, 'Is this still OK?', `${b.borrower} comes for ${yours} at ${time(b.starts)}. Please tap yes or "I can't" in the app.`)];
     case 'unsure': return !b.unsure || b.status !== 'held' ? [] : [
-      to(b.borrower_id, 'Your booking is not certain', `${b.owner} has not answered us about "${b.type}" at ${time(b.starts)}. Your booking stays${
+      to(b.borrower_id, 'Your booking is not certain', `${b.owner} has not answered us about ${item} at ${time(b.starts)}. Your booking stays${
         b.any_unit ? ', and we look for a backup.' : ', but you can cancel it and book another one.'}`)];
-    case 'cancelled': return both(b.confirmed_at === null ? 'Request cancelled' : 'Booking cancelled', `"${b.type}" is free again.`);
-    case 'released': return both(b.confirmed_at === null ? 'Request closed' : 'Pickup released', `${event.note}. "${b.type}" is no longer reserved.${
+    case 'cancelled': return both(b.confirmed_at === null ? 'Request cancelled' : 'Booking cancelled', `${itsItem} is free again.`);
+    case 'released': return both(b.confirmed_at === null ? 'Request closed' : 'Pickup released', `${event.note}. ${itsItem} is no longer reserved.${
       b.ask_id || b.any_unit || b.starts <= event.at ? '' : ' You can ask for another one instead.'}`);
-    case 'due_soon': return [to(b.borrower_id, `Please return "${b.type}" soon`, `It is due back at ${time(b.ends)}.`)];
-    case 'says_returned': return [to(b.owner_id, `Do you have "${b.type}" back?`, `${b.borrower} says that they returned it. Please answer in the app. After 24 hours without an answer, we close the loan.`)];
-    case 'late': return b.claimed_back_at ? [] : both(`"${b.type}" is late`, 'Please return it, or confirm that it came back.');
+    case 'due_soon': return [to(b.borrower_id, `Please return ${item} soon`, `It is due back at ${time(b.ends)}.`)];
+    case 'says_returned': return [to(b.owner_id, `Do you have ${item} back?`, `${b.borrower} says that they returned it. Please answer in the app. After 24 hours without an answer, we close the loan.`)];
+    case 'late': return b.claimed_back_at ? [] : both(`${itsItem} is late`, 'Please return it, or confirm that it came back.');
     case 'at_risk': return !b.unit_lost || (b.any_unit && b.starts > event.at) ? [] : [ // before the start of an any_unit booking, the planner tells them what it found
-      to(b.borrower_id, 'Your booking may be delayed', `"${b.type}" has not come back yet. If it stays out, we will look for another one.`)];
+      to(b.borrower_id, 'Your booking may be delayed', `${itsItem} has not come back yet. If it stays out, we will look for another one.`)];
     case 'moved': return b.status !== 'held' ? [] : [
-      to(b.borrower_id, 'Your pickup place changed', `Your "${b.type}" now comes from ${b.owner}.${spot(b.meet)}${quote(b.item_note)} ${b.starts > event.at ? 'The time is the same.' : `Pick it up by ${time(b.collect_by)}.`}`),
+      to(b.borrower_id, 'Your pickup place changed', `${itsItem} now comes from ${b.owner}.${spot(b.meet)}${about} ${b.starts > event.at ? 'The time is the same.' : `Pick it up by ${time(b.collect_by)}.`}`),
       ...(b.old_owner_id === b.owner_id ? [] : [
-        to(b.owner_id, `${b.borrower} will collect your "${b.type}"`, `From ${time(b.starts)} to ${time(b.ends)}. Their first one is not available. If you can't, please tell us in the app.`),
-        to(b.old_owner_id, 'A booking moved', `${b.borrower} will use another "${b.type}", so yours is not needed at ${time(b.starts)}.`)])];
+        to(b.owner_id, `${b.borrower} will collect ${yours}`, `From ${time(b.starts)} to ${time(b.ends)}. Their first one is not available. If you can't, please tell us in the app.`),
+        to(b.old_owner_id, 'A booking moved', `${b.borrower} will use another ${b.type}, so yours is not needed at ${time(b.starts)}.`)])];
     case 'still_looking': return b.status !== 'held' ? [] : [
-      to(b.borrower_id, 'Your booking needs another owner', `The "${b.type}" you booked is not available, and no other one is free yet. We keep looking until ${time(b.starts)}.`)];
+      to(b.borrower_id, 'Your booking needs another owner', `The ${b.type} you booked is not available, and no other one is free yet. We keep looking until ${time(b.starts)}.`)];
     case 'starts_soon': return b.status !== 'held' ? [] : [
-      to(b.borrower_id, `"${b.type}" at ${time(b.starts)}`, `Pick it up from ${b.owner}.${spot(b.meet)}`),
-      to(b.owner_id, `${b.borrower} comes at ${time(b.starts)}`, `For your "${b.type}". If you can't, please tell us in the app now.`)];
+      to(b.borrower_id, `${itsItem} at ${time(b.starts)}`, `Pick it up from ${b.owner}.${spot(b.meet)}`),
+      to(b.owner_id, `${b.borrower} comes at ${time(b.starts)}`, `For ${yours}. If you can't, please tell us in the app now.`)];
     case 'handover_asked': return b.status !== 'held' ? [] : [
-      to(b.borrower_id, `Do you have "${b.type}" now?`, `Nobody typed the code. Please answer in the app by ${time(b.collect_by)}.`),
-      to(b.owner_id, `Did you give "${b.type}" to ${b.borrower}?`, `Nobody typed the code. Without an answer by ${time(b.collect_by)}, it is free again.`)];
-    case 'says_gave': return [to(b.borrower_id, `${b.owner} says that you have "${b.type}"`, 'Is this correct? Without an answer, the loan starts.')];
-    case 'out': return event.note ? both(`The loan of "${b.type}" has started`, `It comes back by ${time(b.ends)}.`) : [];
+      to(b.borrower_id, `Do you have ${item} now?`, `Nobody typed the code. Please answer in the app by ${time(b.collect_by)}.`),
+      to(b.owner_id, `Did you give ${item} to ${b.borrower}?`, `Nobody typed the code. Without an answer by ${time(b.collect_by)}, it is free again.`)];
+    case 'says_gave': return [to(b.borrower_id, `${b.owner} says that you have ${item}`, 'Is this correct? Without an answer, the loan starts.')];
+    case 'out': return event.note ? both(`The loan of ${item} has started`, `It comes back by ${time(b.ends)}.`) : [];
     case 'still_meeting': return both(`${sender} still wants to meet`, `The pickup is now by ${time(b.collect_by)}.${spot(b.meet)}`);
-    case 'disputed': return [...both('A problem was reported', `An admin will look at "${b.type}".`), ...await toAdmins(pool, b.owner_id, 'A loan needs your decision')];
-    case 'lost': return both('Problem settled', `"${b.type}" was marked as lost.`);
+    case 'disputed': return [...both('A problem was reported', `An admin will look at ${item}.`), ...await toAdmins(pool, b.owner_id, 'A loan needs your decision')];
+    case 'lost': return both('Problem settled', `${itsItem} was marked as lost.`);
     default: return [];
   }
 }
 
-// A plan asks everyone who is part of it. The tag is the one of the booking, so the result replaces the question.
+// A plan asks everyone who is part of it, without names, because nobody said yes yet.
+// The tag is the one of the booking, so the result replaces the question.
 async function alertsForPlan(pool, event) {
   const { rows: moves } = await pool.query(
     `SELECT m.*, p.status, p.answer_by, p.booking_id AS target_id, b.borrower_id, lower(b.during) AS starts, upper(b.during) AS ends,
-            i.owner_id, i.note AS item_note, b.note, b.place, ${ITEM_NAME} AS type, o.name AS owner, k.name AS borrower
+            i.owner_id, i.note AS item_note, b.note, b.place, ${ITEM_NAME} AS type
      FROM plans p JOIN plan_moves m ON m.plan_id = p.id JOIN bookings b ON b.id = m.booking_id JOIN items i ON i.id = m.to_item_id
-     JOIN item_types t ON t.id = i.type_id JOIN users o ON o.id = i.owner_id JOIN users k ON k.id = b.borrower_id
+     JOIN item_types t ON t.id = i.type_id
      WHERE p.id = $1 ORDER BY m.booking_id`, [event.plan_id]);
   return moves.flatMap((m) => {
     const to = (userId, title, body, more) => ({ userId, title, body, tag: `booking-${m.booking_id}`, ...more });
     const answer = `Please answer in the app by ${time(m.answer_by)}.`;
     const asks = [
       ...(m.borrower_yes !== null ? [] : [m.booking_id === m.target_id
-        ? to(m.borrower_id, `We found another "${m.type}"`, `${m.owner} has one at the same time.${quote(m.item_note)} Is that OK? ${answer}`)
-        : to(m.borrower_id, 'Can you help another student?', `Their item is late. If you take the "${m.type}" from ${m.owner} at the same time, they can have yours.${quote(m.item_note)} ${answer}`)]),
+        ? to(m.borrower_id, `We found another "${m.type}"`, `Someone else has one at the same time.${quote(m.item_note)} Is that OK? ${answer}`)
+        : to(m.borrower_id, 'Can you help another student?', `Their item is late. If you take another "${m.type}" at the same time, they can have yours.${quote(m.item_note)} ${answer}`)]),
       ...(m.owner_yes !== null ? [] : [
-        to(m.owner_id, `Can you lend "${m.type}" to ${m.borrower}?`, `From ${time(m.starts)} to ${time(m.ends)}.${spot(m.place)}${quote(m.note)} ${answer}`)])];
+        to(m.owner_id, `Can you lend your "${m.type}"?`, `From ${time(m.starts)} to ${time(m.ends)}.${spot(m.place)}${quote(m.note)} ${answer}`)])];
     if (event.what === 'plan_asked') return m.status === 'asking' ? asks : [];
     return [
       to(m.borrower_id, 'Nothing changes for now', `The other "${m.type}" did not work out.`, { silent: true }),

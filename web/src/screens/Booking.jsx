@@ -100,10 +100,10 @@ function Borrowing({ b }) {
 
   if (b.status === 'held' && (!b.started || !b.confirmed || b.looking)) return (
     <Page id="booked" back="/activity" stage={<ItemStage item={b.item} />}
-      title={b.looking ? (b.started ? `The ${lower(b.item)} is not back yet` : 'We are looking for another one') : !b.confirmed ? `We asked ${b.person}` : `${b.person} said yes`}
+      title={b.looking ? (b.started ? `The ${lower(b.item)} is not back yet` : 'We are looking for another one') : !b.confirmed ? 'We asked the owner' : `${b.person} said yes`}
       lead={b.looking && b.started ? `The last person still has it. When it is back, your code appears here. After ${time(b.collectBy)}, we ask other people.`
         : b.looking ? 'The first one is not available. We keep your time, and we ask you before anything changes.'
-        : !b.confirmed ? `If ${b.person} says no, or does not answer by ${time(b.answerBy)}, we tell you.`
+        : !b.confirmed ? `If they say no, or do not answer by ${time(b.answerBy)}, we tell you. You see who it is after the yes.`
           : b.unsure ? `${b.person} did not answer our last question, so this is not certain. Your booking stays.` : 'Your code appears here when it starts.'}>
       <Facts rows={[['Item', item], [day(b.starts), span(b.starts, b.ends).replace(/^\w+, .*?, (?=\d)|^Tomorrow, /, '')], ['Meet at', b.place]]} />
       <Quote>{b.note}</Quote>{b.confirmed && !b.looking && <>{note}<Contact b={b} messages={[]} /></>}
@@ -172,7 +172,7 @@ function Lending({ b }) {
 function Answer({ b, does, busy, problem, cannot }) {
   const [place, setPlace] = useState(() => readPlace(b.place)), { map, choose } = usePlaceMap(place, setPlace);
   return (
-    <Page id="answer" back="/alerts" stage={map} title={`Can you lend your ${lower(b.item)} to ${b.person}?`} lead={`${span(b.starts, b.ends)}. Please answer by ${time(b.answerBy)}.`}>
+    <Page id="answer" back="/alerts" stage={map} title={`Can you lend your ${lower(b.item)}?`} lead={`${span(b.starts, b.ends)}. Please answer by ${time(b.answerBy)}. You see who it is after your yes.`}>
       <Facts rows={[['Item', b.model], ['They asked for', b.place]]} /><Quote>{b.note}</Quote>
       <PlaceFields place={place} onChange={setPlace} choose={choose} />
       <div className="end"><Problem error={problem} /><Go disabled={busy} onClick={() => does('confirm', { place: placeText(place) })}>Yes, I can lend it</Go>{cannot('I can’t')}</div>

@@ -42,13 +42,13 @@ export function Alerts() {
       {waiting.plans.length > 0 && <section className="stack"><h2>An item is late. Can this work?</h2>
         {waiting.plans.map((p) => (
           <Card key={`${p.planId}-${p.bookingId}-${p.role}`} item={p.item} note={p.role === 'borrower' ? p.itemNote : p.note}
-            title={p.role === 'owner' ? `Can you lend your ${lower(p.item)} to ${p.person}?` : p.toHelpSomeone ? `Take ${p.person}’s ${lower(p.item)}, so another student can have yours?` : `Your ${lower(p.item)} is not available. Take ${p.person}’s?`}
+            title={p.role === 'owner' ? `Can you lend your ${lower(p.item)} to a student?` : p.toHelpSomeone ? `Take another ${lower(p.item)}, so another student can have yours?` : `Your ${lower(p.item)} is not available. Take another one?`}
             text={`${span(p.starts, p.ends)}.${p.model ? ` ${p.model}.` : ''} Please answer by ${time(p.answerBy)}.`}>
             <Go disabled={busy} onClick={() => answer(p, true)}>Yes</Go><Go plain disabled={busy} onClick={() => answer(p, false)}>No</Go></Card>))}
       </section>}
       {waiting.bookings.length > 0 && <section><h2>Requests for later</h2>
         {waiting.bookings.map((b) => <Row key={b.id} to={`/booking/${b.id}`} picture={<Sticker item={b.item} />}
-          title={b.confirmed ? `Is your yes to ${b.person} still OK?` : `${b.person} wants your ${lower(b.item)}`} note={span(b.starts, b.ends)} />)}
+          title={b.confirmed ? `Is your yes to ${b.person} still OK?` : `Someone wants your ${lower(b.item)}`} note={span(b.starts, b.ends)} />)}
       </section>}
       {waiting.returns.length > 0 && <section><h2>Did it come back?</h2>
         {waiting.returns.map((b) => <Row key={b.id} to={`/booking/${b.id}`} picture={<Sticker item={b.item} />} title={`Your ${lower(b.item)}`} note={`${b.person} says that they returned it`} />)}

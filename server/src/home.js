@@ -3,6 +3,7 @@ import { adminWork } from './admin.js';
 import { countOpenRequests, WOULD_KEEP } from './asks.js';
 import { codeFor } from './bookings.js';
 import { UNIT_LOST } from './planner.js';
+import { NEVER_WITH } from './rules.js';
 
 const BOOKINGS = `
   SELECT b.id, b.status, b.collect_by AS "collectBy", lower(b.during) AS starts, upper(b.during) AS ends, b.ask_id AS "askId",
@@ -15,7 +16,9 @@ const BOOKINGS = `
          b.confirmed_at IS NOT NULL AS confirmed, b.answer_by AS "answerBy", b.status = 'held' AND (b.check_by IS NOT NULL OR b.unsure) AS "stillOk", b.unsure,
          b.status = 'held' AND b.handover_asked AS "handoverAsked", CASE WHEN i.owner_id = $1 THEN b.owner_gave ELSE b.borrower_got END AS "myHandover", COALESCE(b.owner_gave, false) AS "ownerGave",
          EXISTS (SELECT 1 FROM events WHERE booking_id = b.id AND what = 'still_meeting' AND actor_id = $1) AS "waitedMore",
-         other.id AS "personId", other.name AS person, CASE WHEN b.confirmed_at IS NOT NULL THEN other.room END AS room
+         -- nobody learns who the other person is before the yes
+         CASE WHEN b.confirmed_at IS NOT NULL THEN other.id END AS "personId", CASE WHEN b.confirmed_at IS NOT NULL THEN other.name END AS person,
+         CASE WHEN b.confirmed_at IS NOT NULL THEN other.room END AS room
   FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id JOIN users owner ON owner.id = i.owner_id`;
 const CURRENT = `b.status IN ('held', 'out', 'late', 'disputed') ORDER BY lower(b.during)`;
 
@@ -29,24 +32,24 @@ export async function home(pool, secret, user) {
               a.quiet_since IS NOT NULL AS quiet, a.still_asked AS "stillAsked", (SELECT name FROM areas WHERE id = a.area_id) AS area,
               (SELECT count(*)::int FROM pings WHERE ask_id = a.id) AS asked,
               COALESCE((SELECT json_agg(json_build_object('helperId', u.id, 'person', u.name, 'place', COALESCE(p.place, a.place)) ORDER BY p.offer_at)
-                FROM pings p JOIN users u ON u.id = p.user_id WHERE p.ask_id = a.id AND p.status = 'offered' AND NOT u.blocked), '[]') AS offers
+                FROM pings p JOIN users u ON u.id = p.user_id WHERE p.ask_id = a.id AND p.status = 'offered' AND NOT u.blocked AND u.id NOT IN (${NEVER_WITH('$1')})), '[]') AS offers
        FROM asks a JOIN item_types t ON t.id = a.type_id
        WHERE a.asker_id = $1 AND (a.status = 'open' OR greatest(a.created_at, a.quiet_until) > now() - interval '12 hours') ORDER BY a.id DESC LIMIT 1`, [user.id]),
     // Requests waiting for my answer. They show no name, so nobody can use a listed item to learn who is where.
     pool.query(
       `SELECT a.id, a.minutes, t.name AS item, t.discreet, t.consumable, t.consumable OR ${WOULD_KEEP('$1')} AS keep, a.model, a.note, a.place, a.quiet_since IS NOT NULL AS quiet, p.reason, p.sent_at AS "sentAt"
        FROM pings p JOIN asks a ON a.id = p.ask_id JOIN item_types t ON t.id = a.type_id
-       WHERE p.user_id = $1 AND p.status = 'waiting' AND a.status = 'open' ORDER BY p.sent_at`, [user.id]),
+       WHERE p.user_id = $1 AND p.status = 'waiting' AND a.status = 'open' AND a.asker_id NOT IN (${NEVER_WITH('$1')}) ORDER BY p.sent_at`, [user.id]),
     pool.query(`${BOOKINGS} JOIN users other ON other.id = i.owner_id WHERE b.borrower_id = $1 AND ${CURRENT}`, [user.id]),
     pool.query(`${BOOKINGS} JOIN users other ON other.id = b.borrower_id WHERE i.owner_id = $1
       AND NOT EXISTS (SELECT 1 FROM refusals WHERE booking_id = b.id AND owner_id = $1) AND ${CURRENT}`, [user.id]),
-    // Plans that wait for my yes or no, as the borrower or as the new owner.
+    // Plans that wait for my yes or no, as the borrower or as the new owner. No names, because nobody said yes yet.
     pool.query(
       `SELECT p.id AS "planId", m.booking_id AS "bookingId", p.answer_by AS "answerBy", t.name AS item, i.model, i.note AS "itemNote", b.note, b.place,
               CASE WHEN b.borrower_id = $1 THEN 'borrower' ELSE 'owner' END AS role, p.booking_id <> b.id AS "toHelpSomeone",
-              CASE WHEN b.borrower_id = $1 THEN o.name ELSE k.name END AS person, lower(b.during) AS starts, upper(b.during) AS ends
+              lower(b.during) AS starts, upper(b.during) AS ends
        FROM plans p JOIN plan_moves m ON m.plan_id = p.id JOIN bookings b ON b.id = m.booking_id JOIN items i ON i.id = m.to_item_id
-       JOIN item_types t ON t.id = i.type_id JOIN users o ON o.id = i.owner_id JOIN users k ON k.id = b.borrower_id
+       JOIN item_types t ON t.id = i.type_id
        WHERE p.status = 'asking' AND p.answer_by > now()
          AND ((b.borrower_id = $1 AND m.borrower_yes IS NULL) OR (i.owner_id = $1 AND m.owner_yes IS NULL)) ORDER BY p.id, m.booking_id`, [user.id]),
     pool.query(
