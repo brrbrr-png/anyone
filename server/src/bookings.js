@@ -195,8 +195,12 @@ async function lockForMeeting(db, bookingId, userId) {
   if (!open) fail('TOO_LATE', 'This booking is already closed.');
   return booking;
 }
+// The messages start again after the pickup, because "I am here" from the pickup says nothing about the return. They also start
+// again when the booking moves to another owner, who never saw the old ones. "b" is the booking.
+export const CHAT_START = `COALESCE((SELECT max(id) FROM events WHERE booking_id = b.id AND what IN ('out', 'moved')), 0)`;
 const sentBefore = async (db, bookingId, userId, what, note = null) => (await db.query(
-  'SELECT 1 FROM events WHERE booking_id = $1 AND actor_id = $2 AND what = $3 AND ($4::text IS NULL OR note = $4)', [bookingId, userId, what, note])).rowCount;
+  `SELECT 1 FROM events e JOIN bookings b ON b.id = e.booking_id
+   WHERE b.id = $1 AND actor_id = $2 AND what = $3 AND ($4::text IS NULL OR (e.note = $4 AND e.id > ${CHAT_START}))`, [bookingId, userId, what, note])).rowCount;
 
 export function sendMessage(pool, { bookingId, userId, kind }) {
   return transaction(pool, async (db) => {

@@ -1,5 +1,5 @@
 // One loan, from the yes to the return. The borrower and the owner each see their own side.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { driveBus, route } from '../art/route.js';
 import { Scene } from '../art/Scene.jsx';
 import { placeText, readPlace } from '../catalog.js';
@@ -29,29 +29,43 @@ const meet = (b) => (b.place ? thePlace(b.place) : b.room ? `room ${b.room}` : '
 const SOON = 15 * 60_000; // the same as the reminder on the server
 const report = (b) => <TextButton onClick={() => go(`/report/${b.personId}/${encodeURIComponent(b.person)}`)}>Report {b.person}</TextButton>;
 
-// The bus stops at each step. It moves only when the step changes.
+// The bus stops at each step. It moves only when the step changes. A new time or place only changes the words.
 function Route({ b, at }) {
+  const shown = useRef(null);
+  useEffect(() => { shown.current = at; }, [at]);
   const steps = b.keep ? ['Pick it up', 'Keep it'] : ['Pick it up', 'Use it', 'Give it back', 'Done'], last = steps.length;
   // The time of a request for now counts from the pickup, so before that there is no end time.
   const until = b.askId && b.status === 'held' ? `For ${lasts(Math.round((new Date(b.ends) - new Date(b.starts)) / 60_000))}` : `Until ${time(b.ends)}`;
   const notes = at === last ? [] : [`By ${time(b.collectBy ?? b.ends)}`, ...(b.keep ? [] : [until, b.place])];
   const stops = [[`${b.person} said yes`, ''], ...steps.map((name, i) => [name, notes[i] ?? ''])];
-  return <Scene scene={`${b.id}-${at}`} className="stage route" html={route(stops, at)} play={(el) => driveBus(el, Math.max(0, at - 1), at, stops.length)} />;
+  return <Scene scene={`${b.id}-${at}-${notes}`} className="stage route" html={route(stops, at)} play={(el) => driveBus(el, shown.current === at ? at : Math.max(0, at - 1), at, stops.length)} />;
 }
 
 // Finding each other: ready-made messages, and another meeting place. The other person must agree to a new place.
-const MESSAGES = [['coming', 'I am on my way'], ['here', 'I am here'], ['late', 'I am 10 minutes late']], RETURNING = [['returning', 'I am coming to return it']];
+const HERE = 'I am here', MESSAGES = [['coming', 'I am on my way'], ['late', 'I am 10 minutes late', 'The pickup waits 10 minutes longer'], ['here', HERE]], RETURNING = [['returning', 'I am coming to return it']];
+const WORDS = {
+  message: (text) => text,
+  place_asked: (place) => `Can we meet at ${thePlace(place)}?`,
+  place_agreed: (place) => `Yes, let’s meet at ${thePlace(place)}.`,
+  place_kept: () => 'No, let’s keep the old place.',
+};
 
 function Contact({ b, messages = MESSAGES }) {
-  const { does, busy, problem } = useBooking(b), left = messages.filter(([, text]) => !b.sent.includes(text));
+  const { does, busy, problem } = useBooking(b), asksMe = b.newPlace && !b.newPlaceMine;
+  const sent = b.chat.filter((m) => m.mine && m.what === 'message').map((m) => m.text);
+  const left = sent.includes(HERE) ? [] : messages.filter(([, text]) => !sent.includes(text)); // who is there is not on the way
+  // Their open question is the card with the two buttons, so the list doesn't show it a second time.
+  const open = asksMe && b.chat.findLast((m) => !m.mine && m.what === 'place_asked'), chat = b.chat.filter((m) => m !== open);
   return (
     <section className="contact" aria-label={`Messages with ${b.person}`}>
-      {b.said && <p className="said" role="status"><b>{b.person}</b> {b.said.text} <small>{time(b.said.at)}</small></p>}
-      {b.newPlace && !b.newPlaceMine && <div className="card"><p><b>{b.person} asks: can we meet at {thePlace(b.newPlace)}?</b></p>
+      {(chat.length > 0 || left.length > 0) && <h2>Messages with {b.person}</h2>}
+      {chat.length > 0 && <ol className="chat" role="log">{chat.map((m) => (
+        <li key={`${m.at}-${m.what}-${m.mine}`} className={m.mine ? 'mine' : undefined}><small>{m.mine ? 'You' : b.person}, {time(m.at)}</small><p>{WORDS[m.what](m.text)}</p></li>))}</ol>}
+      {asksMe && <div className="card"><p><b>{b.person} asks: can we meet at {thePlace(b.newPlace)}?</b></p>
         <div className="two"><Go disabled={busy} onClick={() => does('place/answer', { place: b.newPlace, yes: true })}>Yes, OK</Go>
           <Go plain disabled={busy} onClick={() => does('place/answer', { place: b.newPlace, yes: false })}>Keep the old place</Go></div></div>}
-      {b.newPlace && b.newPlaceMine && <p className="empty">You asked to meet at {thePlace(b.newPlace)}. Until {b.person} agrees, the old place stays.</p>}
-      {left.length > 0 && <div className="say"><h2>Tell {b.person}</h2>{left.map(([kind, text]) => <button type="button" key={kind} disabled={busy} onClick={() => does('message', { kind })}>{text}</button>)}</div>}
+      {b.newPlace && b.newPlaceMine && <p className="empty">Until {b.person} agrees, the old place stays.</p>}
+      {left.length > 0 && <div className="say"><p className="empty">Tap one to send it to {b.person}:</p>{left.map(([kind, text, note]) => <button type="button" key={kind} disabled={busy} onClick={() => does('message', { kind })}>{text}{note && <small>{note}</small>}</button>)}</div>}
       <Problem error={problem} />
       <TextButton onClick={() => go(`/booking/${b.id}/place`)}>Meet at another place</TextButton>
     </section>
@@ -95,8 +109,8 @@ const Code = ({ b }) => <div className="code"><span>Tell {b.person} this code wh
 
 function Borrowing({ b }) {
   const { does, busy, problem } = useBooking(b), item = b.model || b.item;
-  const cancel = <SureButton disabled={busy} sure="Yes, cancel it" onSure={() => does('cancel', null, () => go('/activity'))}>{b.started ? 'I don’t need it any more' : b.confirmed ? 'Cancel this booking' : 'Cancel this request'}</SureButton>;
-  const note = b.itemNote && <div><p className="empty">{b.person}’s description:</p><Quote>{b.itemNote}</Quote></div>;
+  const cancel = <SureButton disabled={busy} ask={`Cancel this ${b.confirmed ? 'booking' : 'request'}?`} why={b.confirmed && !b.looking && `We tell ${b.person}.`} sure="Yes, cancel it" onSure={() => does('cancel', null, () => go('/activity'))}>{b.started ? 'I don’t need it any more' : b.confirmed ? 'Cancel this booking' : 'Cancel this request'}</SureButton>;
+  const note = b.itemNote && <div className="note"><p className="empty">{b.person}’s description:</p><Quote>{b.itemNote}</Quote></div>;
 
   if (b.status === 'held' && (!b.started || !b.confirmed || b.looking)) return (
     <Page id="booked" back="/activity" stage={<ItemStage item={b.item} />}
@@ -117,7 +131,7 @@ function Borrowing({ b }) {
       <Code b={b} />
       {note}<Contact b={b} />
       <div className="end"><Problem error={problem} />
-        <SureButton disabled={busy} sure="Yes, ask someone else" onSure={() => does('fell-through', null, () => go('/request'))}>{b.person} isn’t there</SureButton>
+        <SureButton disabled={busy} ask="Ask someone else?" why={`This ends the pickup with ${b.person}.`} sure="Yes, ask someone else" onSure={() => does('fell-through', null, () => go('/request'))}>{b.person} isn’t there</SureButton>
         {cancel}{report(b)}</div>
     </Page>
   );
@@ -132,7 +146,7 @@ function Borrowing({ b }) {
         : `${near ? `Meet ${b.person}${meet(b) && ` at ${meet(b)}`}. ${b.person} confirms it in the app.` : 'We remind you 15 minutes before.'}${late ? ' You can borrow again after that.' : ''}`}>
       {note}{!b.saysReturned && <Contact b={b} messages={RETURNING} />}
       <div className="end"><Problem error={problem} />
-        {!b.saysReturned && <SureButton className={near ? 'go' : 'plain'} disabled={busy} sure="Yes, I returned it" onSure={() => does('says-returned')}>I returned it</SureButton>}
+        {!b.saysReturned && <SureButton className={near ? 'go' : 'plain'} disabled={busy} ask={`Did you return ${b.person}’s ${lower(b.item)}?`} why={`${b.person} then confirms that it is back.`} sure="Yes, I returned it" no="Not yet" onSure={() => does('says-returned')}>I returned it</SureButton>}
         <Go plain onClick={() => go(`/problem/${b.id}`)}>Report a problem</Go></div>
     </Page>
   );
@@ -140,7 +154,7 @@ function Borrowing({ b }) {
 
 function Lending({ b }) {
   const { does, busy, problem } = useBooking(b), item = b.model || b.item, stage = <ItemStage item={b.item} />;
-  const cannot = (text) => <SureButton disabled={busy} sure={`Yes, I can’t ${b.keep ? 'give' : 'lend'} it`} onSure={() => does('fell-through', null, () => go('/activity'))}>{text}</SureButton>;
+  const cannot = (text) => <SureButton disabled={busy} ask={b.confirmed ? `Tell ${b.person} that you can’t ${b.keep ? 'give' : 'lend'} it?` : 'Say no to this request?'} sure={b.confirmed ? 'Yes, tell them' : 'Yes, say no'} onSure={() => does('fell-through', null, () => go('/activity'))}>{text}</SureButton>;
   const facts = <Facts rows={[['Item', item], ['When', span(b.starts, b.ends)], ['Meet at', b.place]]} />;
 
   if (b.status === 'held' && !b.confirmed) return <Answer b={b} does={does} busy={busy} problem={problem} cannot={cannot} />;

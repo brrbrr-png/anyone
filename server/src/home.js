@@ -1,7 +1,7 @@
 // Everything a phone needs to draw its screens. The website asks for this every 2 seconds.
 import { adminWork } from './admin.js';
 import { countOpenRequests, WOULD_KEEP } from './asks.js';
-import { codeFor } from './bookings.js';
+import { CHAT_START, codeFor } from './bookings.js';
 import { UNIT_LOST } from './planner.js';
 import { NEVER_WITH } from './rules.js';
 
@@ -9,8 +9,9 @@ const BOOKINGS = `
   SELECT b.id, b.status, b.collect_by AS "collectBy", lower(b.during) AS starts, upper(b.during) AS ends, b.ask_id AS "askId",
          lower(b.during) <= now() AS started, b.moves > 0 AS moved, b.status = 'held' AND ${UNIT_LOST} AS looking, t.name AS item, i.type_id AS "typeId", t.consumable OR i.giveaway AS keep, i.model, i.club, i.owner_id, b.borrower_id,
          b.new_place AS "newPlace", b.new_place_by = $1 AS "newPlaceMine",
-         (SELECT json_build_object('text', note, 'at', at) FROM events WHERE booking_id = b.id AND what = 'message' AND actor_id = other.id ORDER BY id DESC LIMIT 1) AS said,
-         ARRAY(SELECT note FROM events WHERE booking_id = b.id AND what = 'message' AND actor_id = $1) AS sent,
+         -- what both people said since the yes, or since the pickup
+         COALESCE((SELECT json_agg(json_build_object('what', e.what, 'text', e.note, 'mine', e.actor_id = $1, 'at', e.at) ORDER BY e.id) FROM events e
+           WHERE e.booking_id = b.id AND e.what IN ('message', 'place_asked', 'place_agreed', 'place_kept') AND e.actor_id IN ($1, other.id) AND e.id > ${CHAT_START}), '[]') AS chat,
          b.note, b.claimed_back_at IS NOT NULL AS "saysReturned", b.place,
          CASE WHEN b.confirmed_at IS NOT NULL OR i.owner_id = $1 THEN i.note ELSE '' END AS "itemNote",
          b.confirmed_at IS NOT NULL AS confirmed, b.answer_by AS "answerBy", b.status = 'held' AND (b.check_by IS NOT NULL OR b.unsure) AS "stillOk", b.unsure,

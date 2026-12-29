@@ -231,7 +231,7 @@ The borrower chooses a day and a time, up to 14 days ahead and 12 hours maximum.
 
 Before the yes, nobody sees a name: the borrower reads "We asked the owner", and the owner reads "Someone wants your iron". After the yes, both people see the name, the place, and the time limit.
 
-- **Ready messages:** "I am on my way", "I am here", "I am 10 minutes late", and "I am coming to return it".
+- **Ready messages:** "I am on my way", "I am here", "I am 10 minutes late", and "I am coming to return it". Both people see all messages in order, also their own. After the pickup, the list starts empty again, because "I am here" from the pickup means nothing for the return.
 - **"Meet at another place":** one person suggests a place. The old place stays until the other person agrees.
 
 | Case | What the app does | Reason |

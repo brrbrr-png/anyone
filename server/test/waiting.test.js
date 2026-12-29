@@ -133,14 +133,18 @@ test('ready-made messages: the other person gets them, each one works once, and 
   await say(b.asha, 'late');
   assert.equal((await booking()).collect_by - before, 600_000);
   assert.deepEqual((await alerts('message')).map((a) => [a.userId, a.title]), [[owner.id, 'asha: I am 10 minutes late']]);
-  assert.equal((await see(owner)).lending[0].said.text, 'I am 10 minutes late');
+  const chat = async (person, side) => (await see(person))[side][0].chat.map((m) => [m.mine ? 'me' : 'them', m.what, m.text]);
+  assert.deepEqual(await chat(owner, 'lending'), [['them', 'message', 'I am 10 minutes late']]);
+  assert.deepEqual(await chat(b.asha, 'borrowing'), [['me', 'message', 'I am 10 minutes late']], 'I also see what I sent');
   await assert.rejects(say(b.asha, 'late'), code('ALREADY_SENT'));
   await assert.rejects(say(b.asha, 'constructor'), code('BAD_INPUT'));
   await assert.rejects(say(await b.addUser('stranger'), 'here'), code('NOT_YOURS'));
   await assert.rejects(say(b.asha, 'returning'), code('TOO_EARLY'));
 
   await handOver(pool, SECRET, { bookingId, userId: owner.id, code: codeFor(SECRET, bookingId) });
+  assert.deepEqual(await chat(owner, 'lending'), [], 'old messages about the pickup are gone');
   await say(b.asha, 'returning');
+  assert.deepEqual(await chat(owner, 'lending'), [['them', 'message', 'I am coming to return it']]);
   await assert.rejects(say(owner, 'here'), code('TOO_EARLY'));
 });
 
