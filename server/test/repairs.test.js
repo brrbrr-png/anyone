@@ -288,7 +288,7 @@ test('too close to the start to ask everyone: no plan, and a new search at the s
   assert.equal((await booking(asha)).status, 'released');
 });
 
-test('only this model: a different model is never offered, and a club item needs no yes from its owner', async () => {
+test('only this model: a different model is never offered, and the owner of a club item is asked too', async () => {
   const b = await makeBlock(pool, { helpers: 0 });
   const [x, y, z] = [await b.addUser('x'), await b.addUser('y'), await b.addUser('z')];
   b.owners.push(x);
@@ -303,7 +303,7 @@ test('only this model: a different model is never offered, and a club item needs
   const right = await b.addItem(z, { model: 'Casio fx-991EX', club: 'Maths Club' });
   await pool.query('UPDATE bookings SET repair_at = now() WHERE id = $1', [bookingId]);
   await tick(pool);
-  assert.deepEqual((await questions(pool)).map((q) => q.role), ['borrower']);
+  assert.deepEqual((await questions(pool)).map((q) => q.role).sort(), ['borrower', 'owner']);
   await everyoneAgrees(pool);
   assert.equal(await unitOf(bookingId), right.id);
 });
