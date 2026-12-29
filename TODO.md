@@ -10,14 +10,8 @@ Rules for this file:
 
 | # | Work | Who | Why |
 |---|---|---|---|
-| 2 | Live link on a host that always runs, with a database | Live link | Without a live link we are disqualified. Vercel stops our timers |
-| 3 | Sign-in email on the live link | Live link | Students cannot join without it. Judges can use the demo |
-| 4 | Race check on the live link, 20 of 20 | Live link | It proves "no double booking" on the real server |
-| 5 | Alert test on two real phones | Live link and website | We have never tested alerts on a real phone |
-| 7 | 5 to 10 friends use the app without help | All | They find the unclear screens |
-| 8 | README: live link, video link, measured results | Live link | Write only numbers that we measured |
-| 9 | Project document, 2 pages | Live link | The contest asks for it |
-| 10 | Video, 3 to 5 minutes | All | Without a video we are disqualified |
+| 8 | README: put in the video link. Add the measured results of the live tests | Live link | The README and the project document are written. Write only numbers that we measured |
+| 10 | Video, 2 to 5 minutes | All | Without a video we are disqualified |
 | 11 | Each member can explain the code. One person explains the planner in detail | All | A judge can ask any member |
 | 12 | Final check and submit | Repository owner | |
 
