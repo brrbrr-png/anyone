@@ -1,4 +1,5 @@
 // Reports, and what a block's admin can do when something goes wrong.
+import { GROUPS } from '../db/item-types.js';
 import { finishAsk, lockAsk } from './asks.js';
 import { lockBooking, release, setStatus } from './bookings.js';
 import { logEvent, transaction } from './db.js';
@@ -13,26 +14,29 @@ async function checkAdmin(db, adminId, userId = adminId) {
   return person ?? fail('ADMIN_ONLY', 'Only an admin can do this.');
 }
 
-// Someone who was asked can report the request, for example for a rude description. They don't learn who wrote it.
+// Someone who sees a request can report it, for example for a rude description. They don't learn who wrote it.
 export async function reportAsk(pool, { askId, reporterId, reason }) {
   const { rows: [ask] } = await pool.query(
-    'SELECT a.asker_id FROM asks a JOIN pings p ON p.ask_id = a.id WHERE a.id = $1 AND p.user_id = $2', [askId, reporterId]);
+    `SELECT a.asker_id FROM asks a JOIN users asker ON asker.id = a.asker_id JOIN item_types t ON t.id = a.type_id JOIN users me ON me.id = $2
+     WHERE a.id = $1 AND (EXISTS (SELECT 1 FROM pings WHERE ask_id = a.id AND user_id = $2)
+       OR (a.status = 'open' AND NOT t.discreet AND asker.block_id = me.block_id))`, [askId, reporterId]);
   if (!ask) fail('NOT_ASKED', 'You were not asked about this one.');
-  await reportPerson(pool, { reporterId, reportedId: ask.asker_id, reason });
+  await reportPerson(pool, { reporterId, reportedId: ask.asker_id, reason, sawRequest: true });
 }
 
-export async function reportPerson(pool, { reporterId, reportedId, reason }) {
+export async function reportPerson(pool, { reporterId, reportedId, reason, sawRequest = false }) {
   if (reporterId === reportedId) fail('BAD_INPUT', 'You cannot report yourself.');
   // You can report someone only if the app has brought the two of you together.
   const { rows: [report] } = await pool.query(
     `INSERT INTO reports (reporter_id, reported_id, reason)
-     SELECT $1, $2, $3 WHERE EXISTS (
+     SELECT $1, $2, $3 WHERE ($4 OR EXISTS (
        SELECT 1 FROM bookings b JOIN items i ON i.id = b.item_id
        WHERE (b.borrower_id = $1 AND i.owner_id = $2) OR (b.borrower_id = $2 AND i.owner_id = $1)
        UNION ALL
-       SELECT 1 FROM asks a JOIN pings p ON p.ask_id = a.id WHERE a.asker_id = $2 AND p.user_id = $1)
+       SELECT 1 FROM asks a JOIN pings p ON p.ask_id = a.id WHERE (a.asker_id = $2 AND p.user_id = $1)
+          OR (a.asker_id = $1 AND p.user_id = $2 AND p.offer_at IS NOT NULL)))
      AND NOT EXISTS (SELECT 1 FROM reports WHERE reporter_id = $1 AND reported_id = $2 AND status = 'open')
-     RETURNING id`, [reporterId, reportedId, reason]);
+     RETURNING id`, [reporterId, reportedId, reason, sawRequest]);
   if (!report) fail('CANNOT_REPORT', 'You already reported this person, or you have not dealt with them yet.');
   return report;
 }
@@ -44,7 +48,7 @@ export async function adminOverview(pool, adminId) {
      FROM reports r JOIN users u ON u.id = r.reported_id JOIN users w ON w.id = r.reporter_id
      WHERE r.status = 'open' AND u.block_id = (SELECT block_id FROM users WHERE id = $1) ORDER BY r.id`, [adminId]);
   const { rows: bookings } = await pool.query(
-    `SELECT b.id, b.status, t.name AS item, o.name AS owner, o.id AS "ownerId", p.name AS borrower, p.id AS "borrowerId", lower(b.during) AS starts, upper(b.during) AS ends,
+    `SELECT b.id, b.status, t.name AS item, t.consumable OR i.giveaway AS keep, o.name AS owner, o.id AS "ownerId", p.name AS borrower, p.id AS "borrowerId", lower(b.during) AS starts, upper(b.during) AS ends,
             (SELECT json_agg(json_build_object('what', e.what, 'note', e.note, 'at', e.at) ORDER BY e.id)
              FROM events e WHERE e.booking_id = b.id) AS history
      FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
@@ -57,7 +61,10 @@ export async function adminOverview(pool, adminId) {
               WHERE b.borrower_id = u.id AND b.status = 'lost' AND NOT b.forgiven) AS lost
      FROM users u WHERE u.block_id = (SELECT block_id FROM users WHERE id = $1)
        AND (u.blocked OR EXISTS (SELECT 1 FROM bookings WHERE borrower_id = u.id AND status = 'lost' AND NOT forgiven)) ORDER BY u.name`, [adminId]);
-  return { reports, bookings, stopped };
+  const { rows: suggestions } = await pool.query(
+    `SELECT s.id, s.name, s.group_name AS "group", u.name AS person FROM suggestions s JOIN users u ON u.id = s.user_id
+     WHERE s.status = 'open' AND u.block_id = (SELECT block_id FROM users WHERE id = $1) ORDER BY s.id`, [adminId]);
+  return { reports, bookings, stopped, suggestions };
 }
 
 export function dismissReport(pool, { reportId, adminId }) {
@@ -118,5 +125,44 @@ export function blockPerson(pool, { userId, adminId }) {
       else if (booking.owner_id === userId) await release(db, booking, why);
       else await setStatus(db, booking, 'cancelled', why);
     }
+  });
+}
+
+// ---------- What this campus has ----------
+
+// Adds a suggested item to the list of this campus, or refuses it. The admin can correct the name and the group.
+export function answerSuggestion(pool, { suggestionId, adminId, add, name, group }) {
+  return transaction(pool, async (db) => {
+    const { rows: [suggestion] } = await db.query(
+      `SELECT s.*, u.block_id FROM suggestions s JOIN users u ON u.id = s.user_id WHERE s.id = $1 AND s.status = 'open' FOR UPDATE OF s`, [suggestionId]);
+    if (!suggestion) fail('NOT_FOUND', 'This suggestion is already closed.');
+    await checkAdmin(db, adminId, suggestion.user_id);
+    let typeId = null;
+    if (add) {
+      if (!Object.hasOwn(GROUPS, group)) fail('BAD_INPUT', 'Choose a group.');
+      const { rows: [type] } = await db.query(
+        `INSERT INTO item_types (name, group_name, block_id) SELECT $1, $2, $3
+         WHERE NOT EXISTS (SELECT 1 FROM item_types WHERE lower(name) = lower($1) AND (block_id IS NULL OR block_id = $3)) RETURNING id`,
+        [name, group, suggestion.block_id]);
+      if (!type) fail('ALREADY_THERE', 'An item with this name is already in the list.');
+      typeId = type.id;
+    }
+    await db.query('UPDATE suggestions SET status = $2, type_id = $3, handled_by = $4 WHERE id = $1', [suggestionId, add ? 'added' : 'refused', typeId, adminId]);
+  });
+}
+
+// The hostels of this campus. Without an id it adds one. With an empty name it removes one that nobody uses.
+export function saveArea(pool, { areaId = null, adminId, name }) {
+  return transaction(pool, async (db) => {
+    await checkAdmin(db, adminId);
+    const { rows: [{ block_id: blockId }] } = await db.query('SELECT block_id FROM users WHERE id = $1', [adminId]);
+    const { rowCount } = areaId === null ? await db.query('INSERT INTO areas (block_id, name) VALUES ($1, $2)', [blockId, name])
+      : name ? await db.query('UPDATE areas SET name = $3 WHERE id = $1 AND block_id = $2', [areaId, blockId, name])
+        : await db.query('DELETE FROM areas WHERE id = $1 AND block_id = $2', [areaId, blockId]);
+    if (!rowCount) fail('NOT_FOUND', 'This place is not in your list.');
+  }).catch((error) => {
+    if (error.code === '23505') fail('ALREADY_THERE', 'This name is already in the list.');
+    if (error.code === '23503') fail('IN_USE', 'People already use this place, so you can only change its name.');
+    throw error;
   });
 }
