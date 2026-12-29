@@ -5,7 +5,7 @@ import { pictureOf, placeText, readPlace } from '../catalog.js';
 import { countOf, useAction, useData, waitingForMe } from '../data.jsx';
 import { an, lower, nowFor, placeName, span, thePlace, time } from '../format.js';
 import { go } from '../router.js';
-import { Facts, Go, ItemStage, Page, PlaceFields, Problem, Quote, Row, Sticker, TextButton, usePlaceMap } from '../ui.jsx';
+import { Facts, Go, ItemStage, Page, Pin, PlaceFields, Problem, Quote, Row, Sticker, TextButton, usePlaceMap } from '../ui.jsx';
 
 const question = (a) => `${a.place ? `At ${thePlace(placeName(a.place))}? ` : ''}Someone needs your ${lower(a.item)}`;
 
@@ -25,6 +25,9 @@ export function Alerts() {
   return (
     <Page id="alerts" back="/" title="Alerts" lead={countOf(waiting) ? '' : 'Nobody needs an answer from you now.'}>
       <Problem error={problem} />
+      {waiting.admin.length > 0 && <section><h2>You are an admin</h2>
+        <Row to="/admin" picture={<Pin name="user" />} title={`${waiting.admin.length} ${waiting.admin.length === 1 ? 'thing needs' : 'things need'} your decision`}
+          note={[['problems', 'Loan problems'], ['reports', 'Reports'], ['items', 'New items']].filter(([kind]) => home.admin[kind]).map(([kind, name]) => `${name}: ${home.admin[kind]}`).join('. ')} /></section>}
       {waiting.mine.map((ask) => <section key={ask.id}><h2>Your request</h2>
         <Row to="/request" picture={<Sticker item={ask.item} />} title={ask.offers.length ? `${ask.offers[0].person} has ${an(ask.item)} for you` : `Do you still need ${an(ask.item)}?`} note="Please answer" /></section>)}
       {waiting.pickups.length > 0 && <section><h2>Did you meet?</h2>

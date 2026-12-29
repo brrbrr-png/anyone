@@ -36,7 +36,7 @@ function nextStep(home, names, late) {
     text: `${asker} has an HDMI cable next, but it did not come back. The app looks for another one and asks everyone who must agree. It can take some seconds until the question arrives.` };
   const ask = home?.ask, loan = home?.borrowing.find((b) => b.askId && b.askId === ask?.id);
   if (loan?.status === 'held') return { key: 'meet', step: 3, title: `On ${loan.person}’s phone, type this code`, phones: [phone(loan.person)], code: loan.code, taps: ['Hand it over'],
-    text: `${asker} shows the code when they meet, so the item goes to the right person. You can also try the messages and “Meet at another place”.` };
+    text: `When they meet, ${asker} shows the code. ${loan.person} types it first and then gives the iron, so there is always a record. You can also try the messages and “Meet at another place”.` };
   if (loan?.saysReturned) return { key: 'back', step: 4, title: `On ${loan.person}’s phone, tap`, phones: [phone(loan.person)], taps: ['I got it back'], text: 'The owner confirms that the iron is back.' };
   if (loan) return { key: 'return', step: 4, title: `Give it back. On ${asker}’s phone, tap`, phones: [0], taps: ['I returned it', 'Yes, I returned it'], text: `${asker} has the iron now.` };
   if (ask?.offers.length && ask.status !== 'matched') return { key: 'offer', step: 2, title: `Someone made an offer. On ${asker}’s phone, tap`, phones: [0], taps: ['The bell', `${ask.offers[0].person} has an iron for you`, 'Yes, I still need it'],

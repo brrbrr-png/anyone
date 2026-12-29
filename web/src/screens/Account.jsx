@@ -6,9 +6,7 @@ import { day, lower } from '../format.js';
 import { alertState, turnOff, turnOn } from '../push.js';
 import { go } from '../router.js';
 import { AreaField, Choices, Field, Go, Page, Problem, Row, SPOTS_WHY, SpotChoices, Switch } from '../ui.jsx';
-import { Icon } from '../art/Scene.jsx';
 
-const Pin = ({ name }) => <i className="pic i"><Icon name={name} /></i>;
 const ALERT_WORDS = {
   on: 'We tell you when someone needs your item', off: 'Turn this on to get a yes quickly',
   install: 'On an iPhone: tap Share, then “Add to Home Screen”, and open Anyone? from there', blocked: 'Your browser blocks alerts from this site. Allow them in its settings', no: 'This browser cannot show alerts',

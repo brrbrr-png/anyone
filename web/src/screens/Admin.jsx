@@ -6,7 +6,7 @@ import { lower, span, time } from '../format.js';
 import { Field, Go, Page, Problem, Row, SureButton } from '../ui.jsx';
 
 const STATUS = { disputed: 'Problem', late: 'Late', out: 'With the borrower', held: 'Waiting for pickup' };
-const EVENT = { asked: 'Asked', offer_taken: 'Took a late offer', message: 'Message', place_asked: 'Suggested another place', place_agreed: 'Agreed to the new place', place_kept: 'Kept the old place', handover_asked: 'Asked both if they met', says_gave: 'Owner says they gave it', says_not_got: 'Borrower says they do not have it', accepted: 'Said yes', booked: 'Booked', confirmed: 'Owner said yes', out: 'Handed over', due_soon: 'Reminder sent', late: 'Became late', says_returned: 'Borrower says it is back',
+const EVENT = { asked: 'Asked', offer_taken: 'Took a late offer', message: 'Message', place_asked: 'Suggested another place', place_agreed: 'Agreed to the new place', place_kept: 'Kept the old place', handover_asked: 'Asked both if they met', still_meeting: 'Needs more time to meet', says_gave: 'Owner says they gave it', says_not_got: 'Borrower says they do not have it', accepted: 'Said yes', booked: 'Booked', confirmed: 'Owner said yes', out: 'Handed over', due_soon: 'Reminder sent', late: 'Became late', says_returned: 'Borrower says it is back',
   disputed: 'Problem reported', at_risk: 'At risk, the item is late', refused: 'Owner can’t', moved: 'Moved to another item', starts_soon: 'Reminder sent', check: 'Asked the owner again', unsure: 'Owner did not answer' };
 
 export function Admin() {

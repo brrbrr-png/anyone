@@ -77,7 +77,7 @@ export function useAction() {
 }
 
 // Everything that waits for an answer from me. The number on the bell counts these.
-export function waitingForMe({ ask, incoming, plans, borrowing, lending }) {
+export function waitingForMe({ ask, incoming, plans, borrowing, lending, admin }) {
   return {
     mine: ask && (ask.offers.length > 0 || (ask.status === 'open' && ask.stillAsked)) ? [ask] : [], // about my own request
     asks: incoming,
@@ -85,6 +85,7 @@ export function waitingForMe({ ask, incoming, plans, borrowing, lending }) {
     pickups: [...borrowing, ...lending].filter((b) => b.handoverAsked && b.myHandover === null), // did you meet?
     bookings: lending.filter((b) => b.status === 'held' && (!b.confirmed || b.stillOk)),
     returns: lending.filter((b) => b.saysReturned && b.status !== 'disputed'),
+    admin: Object.entries(admin ?? {}).flatMap(([kind, n]) => Array(n).fill(kind)), // only admins have this
   };
 }
 export const countOf = (waiting) => Object.values(waiting).reduce((sum, list) => sum + list.length, 0);

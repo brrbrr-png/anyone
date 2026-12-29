@@ -8,6 +8,7 @@ function words(b, lent) {
   if (b.saysReturned) return lent ? `${b.person} says that it is back` : `Waiting for ${b.person} to confirm`;
   if (b.status === 'late') return lent ? `Late. ${b.person} has it` : 'Late. Please give it back';
   if (b.status === 'out') return `${lent ? 'With' : 'From'} ${b.person}, until ${time(b.ends)}`;
+  if (b.looking && b.started) return lent ? 'Is it back from the last person?' : 'It is not back yet';
   if (b.looking) return 'We are looking for another one';
   if (b.handoverAsked) return b.myHandover === null ? 'Did you meet? Please answer' : `Waiting for ${b.person}`;
   if (!b.confirmed) return `${span(b.starts, b.ends)}. ${lent ? 'Needs your answer' : `Waiting for ${b.person}`}`;

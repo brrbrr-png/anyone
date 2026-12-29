@@ -53,6 +53,7 @@ export function Page({ id, title, lead, above, intro, stage, tab, back, bare = f
   );
 }
 
+export const Pin = ({ name }) => <i className="pic i"><Icon name={name} /></i>; // an icon at the start of a row
 export const Go = ({ plain, children, ...rest }) => <button type="button" className={plain ? 'plain' : 'go'} {...rest}>{children}</button>;
 export const TextButton = (props) => <button type="button" className="text" {...props} />;
 export const Problem = ({ error, id }) => <p className="bad" role="alert" id={id}>{error?.message ?? error ?? ''}</p>;
