@@ -1,6 +1,6 @@
 // Moves things along when nobody taps anything. Every deadline is stored in the database,
 // so nothing is lost if the server restarts.
-import { nextRound } from './asks.js';
+import { endOffers, nextRound, OFFERS_TO_END } from './asks.js';
 import { askStillOk, closeClaim, markLate, markUnsure, ownerAway, releaseMissed, remind, remindStart, requestUnanswered, rescue } from './bookings.js';
 import { transaction } from './db.js';
 import { OWNER_OUT, UNIT_LOST } from './planner.js';
@@ -25,8 +25,7 @@ const JOBS = [
   { name: 'checks', run: askStillOk,
     due: `SELECT id FROM bookings b WHERE status = 'held' AND ask_id IS NULL AND check_by IS NULL AND NOT unsure
             AND lower(during) > now() AND lower(during) <= now() + interval '${CHECK_HOURS} hours'
-            AND confirmed_at < lower(during) - interval '${OLD_YES_HOURS} hours' AND NOT ${UNIT_LOST}
-            AND EXISTS (SELECT 1 FROM items WHERE id = b.item_id AND club IS NULL)` },
+            AND confirmed_at < lower(during) - interval '${OLD_YES_HOURS} hours' AND NOT ${UNIT_LOST}` },
   { name: 'closed', run: closePlan, due: PLANS_TO_CLOSE },
   { name: 'rescued', run: rescue,
     due: `SELECT id FROM bookings b WHERE status = 'held' AND lower(during) <= now() AND ${UNIT_LOST}` },
@@ -39,6 +38,7 @@ const JOBS = [
             AND lower(during) <= now() + interval '${START_REMIND_MINUTES} minutes' AND NOT ${UNIT_LOST}` },
   { name: 'reminders', run: remind,
     due: `SELECT id FROM bookings WHERE status = 'out' AND NOT reminded AND claimed_back_at IS NULL AND upper(during) < now() + interval '${REMIND_MINUTES} minutes'` },
+  { name: 'offers', run: endOffers, due: OFFERS_TO_END },
   { name: 'rounds', run: nextRound,
     due: `SELECT id FROM asks WHERE status = 'open' AND next_round_at <= now()` },
 ];

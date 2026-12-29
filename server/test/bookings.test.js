@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { acceptAsk, createAsk } from '../src/asks.js';
 import { bookAhead, cancelBooking, gotItBack, handOver, helperFellThrough, pickupCode, reportProblem, settleBooking } from '../src/bookings.js';
 import { repeat, tick } from '../src/worker.js';
-import { ageBooking, code, makeBlock, ownerSaysYes, releaseTogether, row, soon, startDatabase } from './helpers.js';
+import { ageBooking, code, makeBlock, missPickup, ownerSaysYes, releaseTogether, row, soon, startDatabase } from './helpers.js';
 
 const SECRET = 'test-secret';
 let pool, stop;
@@ -50,8 +50,8 @@ test('a clash suggests the next free time, and back-to-back bookings are fine', 
 test('an item that is booked soon is not lent out now', async () => {
   const b = await makeBlock(pool);
   await book(b, await b.addUser('ravi'), 30, 90);
-  assert.equal((await createAsk(pool, b.asha.id, { typeId: b.type.id, minutes: 60 })).status, 'expired');
-  assert.equal((await createAsk(pool, b.asha.id, { typeId: b.type.id, minutes: 20 })).status, 'open');
+  assert.equal((await createAsk(pool, b.asha.id, { typeId: b.type.id, minutes: 60 })).asked.length, 0);
+  assert.equal((await createAsk(pool, (await b.addUser('meera')).id, { typeId: b.type.id, minutes: 20 })).asked.length, 1);
 });
 
 test('booking rules: your own item, other blocks, private items, bad times and hoarding', async () => {
@@ -106,7 +106,7 @@ test('nobody recorded the pickup in 10 minutes: the item is free again and nobod
     assert.equal(await status(bookingId), 'held');
     await ageBooking(pool, bookingId, 11);
     await assert.rejects(pickUp(b, bookingId, b.asha), code('CANNOT_HAND_OVER'));
-    await tick(pool);
+    await missPickup(pool, bookingId);
     assert.equal(await status(bookingId), 'released');
   }
   await book(b, ravi, 0, 40);
@@ -227,17 +227,21 @@ test('several workers at once do each job only once', async () => {
     await ageBooking(pool, bookingId, 11);
     ids.push(bookingId);
   }
-  await Promise.all(Array.from({ length: 5 }, () => tick(pool)));
-  const { rows } = await pool.query(`SELECT count(*)::int AS n FROM events WHERE what = 'released' AND booking_id = ANY($1)`, [ids]);
-  assert.equal(rows[0].n, 8);
+  for (const what of ['handover_asked', 'released']) {
+    await Promise.all(Array.from({ length: 5 }, () => tick(pool)));
+    const { rows } = await pool.query('SELECT count(*)::int AS n FROM events WHERE what = $2 AND booking_id = ANY($1)', [ids, what]);
+    assert.equal(rows[0].n, 8);
+    for (const id of ids) await ageBooking(pool, id, 11);
+  }
 });
 
 test('the worker runs by itself and stops cleanly', async () => {
   const b = await makeBlock(pool);
   const { bookingId } = await book(b, b.asha, 0, 60);
   await ageBooking(pool, bookingId, 11);
+  const asked = async () => (await row(pool, 'bookings', bookingId)).handover_asked;
   const stopWorker = repeat(() => tick(pool), { every: 20 });
-  for (let i = 0; i < 100 && await status(bookingId) === 'held'; i++) await new Promise((r) => setTimeout(r, 20));
+  for (let i = 0; i < 100 && !await asked(); i++) await new Promise((r) => setTimeout(r, 20));
   await stopWorker();
-  assert.equal(await status(bookingId), 'released');
+  assert.equal(await asked(), true);
 });

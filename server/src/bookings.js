@@ -3,14 +3,14 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { openAsk, reopenAsk } from './asks.js';
 import { logEvent, transaction } from './db.js';
 import { OWNER_OUT, refuse, sameModel, takeTurn, usableUnits } from './planner.js';
-import { ANSWER_HOURS, ANSWER_MINUTES, checkCanBorrow, COLLECT_SECONDS, fail, MAX_UPCOMING, MAX_WRONG_CODES, START_REMIND_MINUTES } from './rules.js';
+import { ANSWER_HOURS, ANSWER_MINUTES, checkCanBorrow, COLLECT_SECONDS, fail, HANDOVER_SECONDS, LATE_MINUTES, MAX_PLACES, MAX_UPCOMING, MAX_WRONG_CODES, START_REMIND_MINUTES } from './rules.js';
 
 // Lock first, read second. If we did both at once and the planner switched the unit while we waited,
 // PostgreSQL would still look for the old item and find nothing.
 export async function lockBooking(db, bookingId) {
   await db.query('SELECT 1 FROM bookings WHERE id = $1 FOR UPDATE', [bookingId]);
   const { rows: [booking] } = await db.query(
-    `SELECT b.*, lower(b.during) AS starts, upper(b.during) AS ends, now() AS now, i.owner_id, i.type_id, t.consumable,
+    `SELECT b.*, lower(b.during) AS starts, upper(b.during) AS ends, now() AS now, i.owner_id, i.type_id, i.giveaway, t.consumable OR i.giveaway AS keep,
             ${OWNER_OUT} AS owner_out
      FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
      WHERE b.id = $1`, [bookingId]);
@@ -26,7 +26,7 @@ export async function setStatus(db, booking, status, { actor = null, note = null
 
 // Choose one exact item (itemId), or a type (typeId) to get any free unit, if needed of one model only.
 // With a type, the planner can suggest another unit later. The booking is a request until the owner says yes.
-export async function bookAhead(pool, userId, { itemId, typeId, model = null, note = '', place = '', from, to }) {
+export async function bookAhead(pool, userId, { itemId, typeId, model = null, note = '', place = '', area = null, from, to }) {
   const start = new Date(from), end = new Date(to);
   const minutes = (end - start) / 60_000;
   if (!(minutes >= 5 && minutes <= 720)) fail('BAD_TIME', 'Choose between 5 minutes and 12 hours.');
@@ -43,8 +43,8 @@ export async function bookAhead(pool, userId, { itemId, typeId, model = null, no
       if (typeId) {
         await takeTurn(db, user.block_id, typeId);
         units = (await usableUnits(db, user.block_id, typeId))
-          .filter((u) => u.owner !== userId && (model == null || sameModel(u.model, model))).map((u) => u.id);
-        if (!units.length) fail('NOT_BOOKABLE', `Nobody has ${model == null ? 'one of these' : 'this model'} to book right now.`);
+          .filter((u) => u.owner !== userId && (!area || u.area === area) && (model == null || sameModel(u.model, model))).map((u) => u.id);
+        if (!units.length) fail('NOT_BOOKABLE', `Nobody ${area ? 'there ' : ''}has ${model == null ? 'one of these' : 'this model'} to book right now.${area ? ' You can look in the full campus.' : ''}`);
         itemId = await freeUnit(db, units, start, end);
         if (!itemId) return null; // answered below, after this connection is given back
       }
@@ -64,15 +64,15 @@ export async function bookAhead(pool, userId, { itemId, typeId, model = null, no
         if (!await freeUnit(db, units, start, end)) return null;
       }
       const { rows: [booking] } = await db.query(
-        `INSERT INTO bookings (item_id, borrower_id, during, collect_by, any_unit, model, start_reminded, note, place, confirmed_at, answer_by)
-         VALUES ($1, $2, tstzrange($3, $4), $3::timestamptz + make_interval(secs => $5), $6, $7, $3 <= now() + make_interval(mins => $8), $12, $13,
-           CASE WHEN $9 THEN now() END,
-           CASE WHEN NOT $9 THEN least(now() + make_interval(hours => $10), -- the owner has until shortly before the start
-             greatest(now() + make_interval(mins => $11), $3::timestamptz - make_interval(mins => $8))) END) RETURNING id`,
+        `INSERT INTO bookings (item_id, borrower_id, during, collect_by, any_unit, model, start_reminded, note, place, area_id, confirmed_at, answer_by)
+         VALUES ($1, $2, tstzrange($3, $4), $3::timestamptz + make_interval(secs => $5), $6, $7, $3 <= now() + make_interval(mins => $8), $11, $12, $13,
+           NULL, -- the owner is always asked first
+           least(now() + make_interval(hours => $9), -- they have until shortly before the start
+             greatest(now() + make_interval(mins => $10), $3::timestamptz - make_interval(mins => $8)))) RETURNING id`,
         [itemId, userId, start, end, COLLECT_SECONDS / item.speedup, Boolean(typeId), typeId ? model : null, START_REMIND_MINUTES,
-          item.club != null, ANSWER_HOURS, ANSWER_MINUTES, note, place]); // for a club item, switching on "bookable" was the yes
+          ANSWER_HOURS, ANSWER_MINUTES, note, place, typeId ? area : null]);
       await logEvent(db, { booking: booking.id, actor: userId, what: 'booked' });
-      return { bookingId: booking.id, confirmed: item.club != null };
+      return { bookingId: booking.id };
     });
     return booked ?? await alreadyBooked(pool, units, start, minutes);
   } catch (error) {
@@ -127,11 +127,15 @@ export function confirmBooking(pool, { bookingId, userId, place = null }) {
 
 // ---------- Changing plans before pickup ----------
 
+// The owner says that the borrower has the item, so the borrower can't walk away from the question.
+const answerFirst = (booking) => booking.owner_gave && fail('ANSWER_FIRST', 'The owner says that you have the item. Please answer that first.');
+
 export function cancelBooking(pool, { bookingId, userId }) {
   return transaction(pool, async (db) => {
     const booking = await lockBooking(db, bookingId);
     if (booking.borrower_id !== userId) fail('NOT_YOURS', 'This is not your booking.');
     if (booking.status !== 'held') fail('TOO_LATE', 'You can only cancel before pickup.');
+    answerFirst(booking);
     await setStatus(db, booking, 'cancelled', { actor: userId });
   });
 }
@@ -145,6 +149,7 @@ export function helperFellThrough(pool, { bookingId, userId }) {
     const isOwner = booking.owner_id === userId;
     if (!isOwner && booking.borrower_id !== userId) fail('NOT_YOURS', 'This is not your booking.');
     if (booking.status !== 'held') fail('TOO_LATE', 'The item has already been picked up or released.');
+    if (!isOwner) answerFirst(booking);
     if (!isOwner && booking.now < booking.starts) fail('TOO_EARLY', 'Your booking has not started yet.');
     await ownerIsOut(db, booking, { actor: userId, note: isOwner ? 'The owner backed out' : 'The owner did not answer' });
   });
@@ -166,7 +171,65 @@ async function findAnother(db, booking) {
   const minutes = Math.floor((booking.ends - booking.now) / 60_000);
   if (booking.starts <= booking.now && minutes >= 5)
     await openAsk(db, booking.borrower_id, { typeId: booking.type_id, minutes,
-      model: booking.model, note: booking.note, place: booking.place, replaces: booking.id });
+      model: booking.model, note: booking.note, place: booking.place, area: booking.area_id, replaces: booking.id });
+}
+
+// ---------- Finding each other ----------
+
+// Ready-made messages instead of a chat, so there is nothing rude to moderate and no phone number to share.
+//   coming, here, late   before the pickup, from both people
+//   returning            from the borrower, on the way back
+const MESSAGES = { coming: 'I am on my way', here: 'I am here', late: 'I am 10 minutes late', returning: 'I am coming to return it' };
+
+const extraTime = (db, booking) => db.query( // the pickup waits longer, so nobody loses the item on the way
+  `UPDATE bookings SET collect_by = greatest(collect_by, now()) + make_interval(secs => $2 / (
+     SELECT bl.speedup FROM users u JOIN blocks bl ON bl.id = u.block_id WHERE u.id = $3)) WHERE id = $1`,
+  [booking.id, LATE_MINUTES * 60, booking.borrower_id]);
+
+// Both people can use these after the yes and until the end of the loan. Nobody else can.
+async function lockForMeeting(db, bookingId, userId) {
+  const booking = await lockBooking(db, bookingId);
+  if (![booking.borrower_id, booking.owner_id].includes(userId)) fail('NOT_YOURS', 'This is not your booking.');
+  const open = booking.status === 'held' ? booking.confirmed_at && !booking.owner_out : ['out', 'late'].includes(booking.status);
+  if (!open) fail('TOO_LATE', 'This booking is already closed.');
+  return booking;
+}
+const sentBefore = async (db, bookingId, userId, what, note = null) => (await db.query(
+  'SELECT 1 FROM events WHERE booking_id = $1 AND actor_id = $2 AND what = $3 AND ($4::text IS NULL OR note = $4)', [bookingId, userId, what, note])).rowCount;
+
+export function sendMessage(pool, { bookingId, userId, kind }) {
+  return transaction(pool, async (db) => {
+    const booking = await lockForMeeting(db, bookingId, userId), note = Object.hasOwn(MESSAGES, kind) ? MESSAGES[kind] : fail('BAD_INPUT', 'Choose one of the messages.');
+    if ((kind === 'returning') !== (booking.status !== 'held') || (kind === 'returning' && userId !== booking.borrower_id))
+      fail('TOO_EARLY', 'You cannot send this message now.');
+    if (booking.status === 'held' && booking.now < booking.starts - START_REMIND_MINUTES * 60_000)
+      fail('TOO_EARLY', `You can send this from ${START_REMIND_MINUTES} minutes before the start.`);
+    if (await sentBefore(db, bookingId, userId, 'message', note)) fail('ALREADY_SENT', 'You already sent this message.');
+    if (kind === 'late') await extraTime(db, booking);
+    await logEvent(db, { booking: bookingId, actor: userId, what: 'message', note });
+  });
+}
+
+// Suggests another meeting place. A new suggestion from the other person replaces the open one.
+export function suggestPlace(pool, { bookingId, userId, place }) {
+  return transaction(pool, async (db) => {
+    const booking = await lockForMeeting(db, bookingId, userId);
+    if (place === booking.place) fail('BAD_INPUT', 'This is already the meeting place.');
+    if (await sentBefore(db, bookingId, userId, 'place_asked') >= MAX_PLACES) fail('TOO_MANY', `You can suggest ${MAX_PLACES} places for one booking.`);
+    await db.query('UPDATE bookings SET new_place = $2, new_place_by = $3 WHERE id = $1', [bookingId, place, userId]);
+    await logEvent(db, { booking: bookingId, actor: userId, what: 'place_asked', note: place });
+  });
+}
+
+// "place" is the one that they saw, so a yes never agrees to a place that changed a moment ago.
+export function answerPlace(pool, { bookingId, userId, place, yes }) {
+  return transaction(pool, async (db) => {
+    const booking = await lockForMeeting(db, bookingId, userId);
+    if (!booking.new_place || booking.new_place !== place || booking.new_place_by === userId) fail('TOO_LATE', 'This question has changed. Please look again.');
+    await db.query('UPDATE bookings SET place = CASE WHEN $2 THEN new_place ELSE place END, new_place = NULL, new_place_by = NULL WHERE id = $1', [bookingId, yes]);
+    if (yes && booking.status === 'held') await extraTime(db, booking);
+    await logEvent(db, { booking: bookingId, actor: userId, what: yes ? 'place_agreed' : 'place_kept', note: place });
+  });
 }
 
 // ---------- Pickup and return ----------
@@ -186,6 +249,37 @@ export async function pickupCode(pool, secret, { bookingId, userId }) {
   return codeFor(secret, bookingId);
 }
 
+// From now on the borrower has the item. "how" is set when nobody typed the code.
+async function startLoan(db, booking, actor, how = null) {
+  await setStatus(db, booking, booking.keep ? 'returned' : 'out', { actor, note: how ?? (booking.keep ? 'Given away, nothing to return' : null) });
+  if (booking.giveaway) await db.query('UPDATE items SET active = false WHERE id = $1', [booking.item_id]); // the owner doesn't have it any more
+}
+
+const withSomeoneElse = async (db, booking) => (await db.query(
+  `SELECT 1 FROM bookings WHERE item_id = $1 AND id <> $2 AND status IN ('out', 'late', 'disputed')`, [booking.item_id, booking.id])).rowCount;
+
+// "Did you hand it over?", when nobody typed the code. Both people answer for themselves:
+//   the borrower has it            the loan starts, because nobody says this by mistake to their own cost
+//   the owner did not give it      the item is free again
+//   the owner gave it, but the borrower says no   an admin looks at it
+// Otherwise we wait for the other answer, or for the time to run out (releaseMissed).
+export function answerHandover(pool, { bookingId, userId, yes }) {
+  return transaction(pool, async (db) => {
+    const booking = await lockBooking(db, bookingId), isOwner = booking.owner_id === userId;
+    if (!isOwner && booking.borrower_id !== userId) fail('NOT_YOURS', 'This is not your booking.');
+    if (booking.status !== 'held' || !booking.handover_asked || booking.owner_out) fail('TOO_LATE', 'This question is already settled.');
+    if (yes && await withSomeoneElse(db, booking)) fail('STILL_OUT', 'The last borrower has not returned this item yet.');
+    const column = isOwner ? 'owner_gave' : 'borrower_got';
+    await db.query(`UPDATE bookings SET ${column} = $2 WHERE id = $1`, [bookingId, yes]);
+    const { owner_gave: gave, borrower_got: got } = { ...booking, [column]: yes };
+
+    if (got) return startLoan(db, booking, userId, 'Without the code. The borrower says that they have it');
+    if (gave === false) return freeMissed(db, booking);
+    if (gave && got === false) return setStatus(db, booking, 'disputed', { actor: userId, note: 'The owner says that they gave it, and the borrower says no' });
+    await logEvent(db, { booking: bookingId, actor: userId, what: gave ? 'says_gave' : 'says_not_got' });
+  });
+}
+
 // The owner types the borrower's code. A wrong code is returned rather than thrown,
 // because throwing would undo the attempt counter.
 export async function handOver(pool, secret, { bookingId, userId, code }) {
@@ -198,8 +292,7 @@ export async function handOver(pool, secret, { bookingId, userId, code }) {
 
       const typed = Buffer.from(String(code)), expected = Buffer.from(codeFor(secret, bookingId));
       if (typed.length === expected.length && timingSafeEqual(typed, expected)) {
-        await setStatus(db, booking, booking.consumable ? 'returned' : 'out',
-          { actor: userId, note: booking.consumable ? 'Given away, nothing to return' : null });
+        await startLoan(db, booking, userId);
         return { handedOver: true };
       }
       const wrong = booking.wrong_codes + 1;
@@ -278,10 +371,24 @@ export async function rescue(db, bookingId) {
   await release(db, await lockBooking(db, bookingId), { note: 'No other one was free in time' });
 }
 
-// Nobody recorded a pickup. The app can't tell whose fault that was, so it frees the item and blames nobody.
-// It asks other people once. After a second missed pickup, the borrower must ask again themselves.
+// Nobody typed the code in time. Maybe they met and forgot it, so we ask both before we free the item.
 export async function releaseMissed(db, bookingId) {
   const booking = await lockBooking(db, bookingId);
+  if (booking.confirmed_at && !booking.owner_out && !booking.handover_asked) {
+    await db.query(
+      `UPDATE bookings b SET handover_asked = true, collect_by = now() + make_interval(secs => $2 / bl.speedup)
+       FROM users u JOIN blocks bl ON bl.id = u.block_id WHERE b.id = $1 AND u.id = b.borrower_id`, [bookingId, HANDOVER_SECONDS]);
+    return void await logEvent(db, { booking: bookingId, what: 'handover_asked' });
+  }
+  // The owner says that they gave it, and the borrower is silent. Silence must not be a way to keep an item.
+  if (booking.owner_gave && !await withSomeoneElse(db, booking))
+    return void await startLoan(db, booking, null, 'Without the code. The owner says that they gave it, and the borrower did not answer');
+  await freeMissed(db, booking);
+}
+
+// The app can't tell whose fault it was, so it frees the item and blames nobody.
+// It asks other people once. After a second missed pickup, the borrower must ask again themselves.
+async function freeMissed(db, booking) {
   await setStatus(db, booking, 'released', { note: MISSED });
   if (!booking.ask_id) return;
   const { rowCount: missed } = await db.query('SELECT 1 FROM events WHERE ask_id = $1 AND note = $2', [booking.ask_id, MISSED]);
