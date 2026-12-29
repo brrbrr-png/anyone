@@ -2,6 +2,7 @@
 import { GROUPS } from '../db/item-types.js';
 import { finishAsk, lockAsk } from './asks.js';
 import { lockBooking, release, setStatus } from './bookings.js';
+import { forgetChatsOf, REPORTED } from './chat.js';
 import { logEvent, transaction } from './db.js';
 import { refuse } from './planner.js';
 import { checkNotOwnCase, fail } from './rules.js';
@@ -56,13 +57,18 @@ export async function adminOverview(pool, adminId) {
   const { rows: reports } = await pool.query(
     `SELECT r.id, r.created_at, r.reported_id, u.name AS reported, u.blocked, $1 IN (r.reporter_id, r.reported_id) AS mine, -- then another admin decides
             -- an admin does not learn who reported them. The words could also show it
-            r.reported_id = $1 AS "aboutMe", CASE WHEN r.reported_id <> $1 THEN w.name END AS reporter, CASE WHEN r.reported_id <> $1 THEN r.reason END AS reason
+            r.reported_id = $1 AS "aboutMe", CASE WHEN r.reported_id <> $1 THEN w.name END AS reporter, CASE WHEN r.reported_id <> $1 THEN r.reason END AS reason,
+            -- what these two wrote to each other, for whoever decides
+            CASE WHEN $1 NOT IN (r.reporter_id, r.reported_id) THEN (SELECT json_agg(json_build_object('who', s.name, 'text', e.note, 'at', e.at) ORDER BY e.id)
+              FROM events e JOIN bookings b ON b.id = e.booking_id JOIN items i ON i.id = b.item_id JOIN users s ON s.id = e.actor_id
+              WHERE e.what = 'message' AND r.reporter_id IN (b.borrower_id, i.owner_id) AND r.reported_id IN (b.borrower_id, i.owner_id)) END AS messages
      FROM reports r JOIN users u ON u.id = r.reported_id JOIN users w ON w.id = r.reporter_id
      WHERE r.status = 'open' AND u.block_id = (SELECT block_id FROM users WHERE id = $1) ORDER BY r.id`, [adminId]);
   const { rows: bookings } = await pool.query(
     `SELECT b.id, b.status, ${SHOWN_NAME} AS item, $1 IN (b.borrower_id, i.owner_id) AS mine, t.consumable OR i.giveaway AS keep, o.name AS owner, o.id AS "ownerId", p.name AS borrower, p.id AS "borrowerId", lower(b.during) AS starts, upper(b.during) AS ends,
-            (SELECT json_agg(json_build_object('what', e.what, 'note', e.note, 'at', e.at) ORDER BY e.id)
-             FROM events e WHERE e.booking_id = b.id) AS history
+            (SELECT json_agg(json_build_object('what', e.what, 'note', e.note, 'at', e.at, 'who', CASE WHEN e.what = 'message' THEN (SELECT name FROM users WHERE id = e.actor_id) END) ORDER BY e.id)
+             -- what people write to each other is private, until one of them asks for help
+             FROM events e WHERE e.booking_id = b.id AND (e.what <> 'message' OR b.status = 'disputed' OR (${REPORTED} AND $1 NOT IN (b.borrower_id, i.owner_id)))) AS history
      FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
      JOIN users o ON o.id = i.owner_id JOIN users p ON p.id = b.borrower_id
      WHERE b.status IN ('held', 'out', 'late', 'disputed') AND o.block_id = (SELECT block_id FROM users WHERE id = $1)
@@ -86,6 +92,7 @@ export function dismissReport(pool, { reportId, adminId }) {
     await checkAdmin(db, adminId, report.reported_id);
     checkNotOwnCase(adminId, report.reporter_id, report.reported_id);
     await db.query(`UPDATE reports SET status = 'dismissed', handled_by = $2 WHERE id = $1`, [reportId, adminId]);
+    await forgetChatsOf(db, report.reporter_id, report.reported_id);
   });
 }
 
@@ -117,7 +124,8 @@ export function blockPerson(pool, { userId, adminId }) {
     const person = await checkAdmin(db, adminId, userId);
     if (person.role === 'admin') fail('ADMIN_ONLY', 'An admin cannot be blocked here.');
     await db.query('UPDATE users SET blocked = true WHERE id = $1', [userId]);
-    await db.query(`UPDATE reports SET status = 'blocked', handled_by = $2 WHERE reported_id = $1 AND status = 'open'`, [userId, adminId]);
+    const { rows: closed } = await db.query(`UPDATE reports SET status = 'blocked', handled_by = $2 WHERE reported_id = $1 AND status = 'open' RETURNING reporter_id`, [userId, adminId]);
+    for (const { reporter_id: reporter } of closed) await forgetChatsOf(db, reporter, userId);
 
     const { rows: asks } = await db.query(`SELECT id FROM asks WHERE asker_id = $1 AND status = 'open'`, [userId]);
     for (const { id } of asks) {

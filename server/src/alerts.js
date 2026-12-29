@@ -1,4 +1,5 @@
 // Turns events ("Ravi accepted") into phone alerts ("Ravi has an iron for you").
+import { MESSAGES } from './chat.js';
 import { transaction } from './db.js';
 import { UNIT_LOST } from './planner.js';
 import { fail } from './rules.js';
@@ -105,7 +106,7 @@ async function alertsForBooking(pool, event) {
       to(b.owner_id, `Can you lend ${yours}?`, `From ${time(b.starts)} to ${time(b.ends)}.${spot(b.place)}${quote(b.note)} Please answer in the app by ${time(b.answer_by)}.`)];
     case 'confirmed': return [to(b.borrower_id, `${b.owner} said yes`, `${itsItem} is yours from ${time(b.starts)} to ${time(b.ends)}.${spot(b.meet)}${about}`)];
     case 'offer_taken': return [to(b.owner_id, `${b.borrower} still needs it`, `Please bring it by ${time(b.collect_by)}.${spot(b.meet)}`)];
-    case 'message': return both(`${sender}: ${event.note}`, `${b.status === 'held' ? `The pickup is by ${time(b.collect_by)}.` : 'It is about the return.'}${spot(b.meet)}`);
+    case 'message': return !Object.values(MESSAGES).includes(event.note) ? both(`${sender} sent you a message`, b.discreet ? 'Open the app to read it.' : event.note) : both(`${sender}: ${event.note}`, `${b.status === 'held' ? `The pickup is by ${time(b.collect_by)}.` : 'It is about the return.'}${spot(b.meet)}`);
     case 'place_asked': return both(`${sender} wants to meet at another place`, `${event.note}? Please answer in the app.`);
     case 'place_agreed': return both(`${sender} agreed`, `The new meeting place is: ${event.note}.`);
     case 'place_kept': return both(`${sender} wants to keep the old place`, b.meet ? `Meet at: ${b.meet}.` : 'You can suggest another one.');

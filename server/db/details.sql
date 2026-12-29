@@ -4,6 +4,9 @@
 ALTER TABLE item_types ADD COLUMN IF NOT EXISTS group_name TEXT NOT NULL DEFAULT 'room';
 ALTER TABLE item_types ADD COLUMN IF NOT EXISTS models TEXT[] NOT NULL DEFAULT '{}';  -- the usual choices. Empty means that any one will do
 
+ALTER TABLE item_types ADD COLUMN IF NOT EXISTS audience TEXT NOT NULL DEFAULT 'all' CHECK (audience IN ('all', 'same', 'women'));  -- see item-types.js
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS gender TEXT CHECK (gender IN ('female', 'male'));  -- asked when they sign up. NULL only in accounts from before that
 ALTER TABLE users ADD COLUMN IF NOT EXISTS spots TEXT[] NOT NULL DEFAULT '{}';  -- where they spend most of their time, at most 3
 
 ALTER TABLE items ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 80);  -- the borrower sees it after the yes

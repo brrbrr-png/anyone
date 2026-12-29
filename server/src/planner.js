@@ -4,7 +4,7 @@
 // a chain: Ravi moves from B to C, so that Asha can move from A to B. This file only finds the moves.
 // Nothing happens until everyone agrees: see plans.js.
 import { logEvent } from './db.js';
-import { COLLECT_SECONDS } from './rules.js';
+import { COLLECT_SECONDS, suits } from './rules.js';
 
 export const MAX_MOVES = 3; // every move changes someone's pickup place, so we disturb as few people as we can
 
@@ -15,6 +15,7 @@ export const fits = (booking, unit) => unit.id !== booking.unit && unit.owner !=
   && !booking.refused?.includes(unit.owner)                          // this owner already said no, or one of them reported the other
   && (booking.model == null || sameModel(unit.model, booking.model)) // they can only use this model
   && (booking.area == null || unit.area === booking.area)            // they look only there
+  && suits(unit.audience, unit.gender, booking.gender)               // some clothes are only for the same gender
   && !(unit.awayUntil > booking.from);                               // the owner isn't back yet
 
 // The list of moves that gives the target booking a usable unit and needs a yes from the fewest people,
@@ -91,7 +92,7 @@ export const takeTurn = (db, blockId, typeId) => db.query('SELECT pg_advisory_xa
 
 // Units that can be booked ahead, but not always at every time: see "fits" and the view "taken". FOR SHARE keeps an owner from removing one while we give it to someone.
 export const usableUnits = async (db, blockId, typeId) => (await db.query(
-  `SELECT i.id, i.owner_id AS owner, i.model, u.away_until AS "awayUntil", u.area_id AS area FROM items i JOIN users u ON u.id = i.owner_id JOIN item_types t ON t.id = i.type_id
+  `SELECT i.id, i.owner_id AS owner, i.model, u.away_until AS "awayUntil", u.area_id AS area, u.gender, t.audience FROM items i JOIN users u ON u.id = i.owner_id JOIN item_types t ON t.id = i.type_id
    WHERE u.block_id = $1 AND i.type_id = $2 AND i.active AND i.bookable AND NOT u.blocked AND NOT t.discreet AND NOT t.consumable
      AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.item_id = i.id AND (b.status IN ('late', 'disputed')
        OR (b.status = 'out' AND upper(b.during) < now())))

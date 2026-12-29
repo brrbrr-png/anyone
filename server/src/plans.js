@@ -2,6 +2,7 @@
 // each student whose booking would move, and each new owner. While they think, the units are kept free.
 //   everyone says yes            all moves are saved together, or none are
 //   someone says no or nothing   nothing changes, and we look for another plan without them
+import { forgetChat } from './chat.js';
 import { logEvent, transaction } from './db.js';
 import { findPlan, fits, NEEDS_UNIT, OWNER_OUT, takeTurn, usableUnits } from './planner.js';
 import { ANSWER_MINUTES, fail, NEVER_WITH } from './rules.js';
@@ -67,7 +68,7 @@ async function lockAndRead(db, targetId, units) {
   const ids = units.map((u) => u.id);
   await db.query(`SELECT 1 FROM bookings WHERE status = 'held' AND (id = $1 OR item_id = ANY($2)) ORDER BY id FOR UPDATE`, [targetId, ids]);
   const { rows: bookings } = await db.query(
-    `SELECT b.id, b.item_id AS unit, b.borrower_id AS borrower, b.model, b.area_id AS area, lower(b.during) AS "from", upper(b.during) AS "to",
+    `SELECT b.id, b.item_id AS unit, b.borrower_id AS borrower, b.model, b.area_id AS area, (SELECT gender FROM users WHERE id = b.borrower_id) AS gender, lower(b.during) AS "from", upper(b.during) AS "to",
             ${NEEDS_UNIT} AS "needsUnit", ${IN_PLAN} AS "inPlan",
             b.status = 'held' AND b.any_unit AND b.confirmed_at IS NOT NULL AND b.moves = 0 AND NOT ${IN_PLAN}
               AND lower(b.during) > now() + make_interval(mins => $3)
@@ -129,11 +130,13 @@ async function saveMoves(db, plan, moves) {
   await db.query('SAVEPOINT before_moves');
   try {
     await db.query('SET CONSTRAINTS no_double_booking DEFERRED');
-    for (const m of moves)
+    for (const m of moves) {
+      await forgetChat(db, m.booking_id); // the new owner starts with an empty chat
       await db.query(
         `UPDATE bookings SET item_id = $2, moves = moves + 1, confirmed_at = now(), check_by = NULL, unsure = false,
            new_place = NULL, new_place_by = NULL WHERE id = $1`,
         [m.booking_id, m.to_item_id]);
+    }
     await db.query('SET CONSTRAINTS no_double_booking IMMEDIATE'); // PostgreSQL checks the whole result here
   } catch (error) {
     // An owner just said yes to someone who needs the unit now. They have it, so this plan is over.

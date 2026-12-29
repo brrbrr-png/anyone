@@ -1,11 +1,13 @@
 // The things people can lend.
 import { GROUPS } from '../db/item-types.js';
 import { transaction } from './db.js';
-import { fail, MAX_SUGGESTIONS, NEVER_WITH } from './rules.js';
+import { fail, MAX_SUGGESTIONS, NEVER_WITH, SEES, SUITS } from './rules.js';
 
-// The list for everyone, and what this campus added itself.
-export const itemTypes = async (pool, blockId) => (await pool.query(
-  'SELECT id, name, group_name AS "group", models, discreet, consumable FROM item_types WHERE block_id IS NULL OR block_id = $1 ORDER BY name', [blockId])).rows;
+// The list for this person, with what their campus added itself.
+const TYPES = `SELECT id, name, group_name AS "group", models, discreet, consumable, ${SEES('audience', '$2')} AS sees FROM item_types
+  WHERE block_id IS NULL OR block_id = $1 ORDER BY name`;
+const allTypes = async (pool, user) => (await pool.query(TYPES, [user.block_id, user.gender])).rows;
+export const itemTypes = async (pool, user) => (await allTypes(pool, user)).filter((t) => t.sees).map(({ sees, ...type }) => type);
 
 // ---------- An item that is not in the list ----------
 
@@ -26,7 +28,8 @@ export function suggestType(pool, user, { name, group, sure }) {
   return transaction(pool, async (db) => {
     await db.query('SELECT 1 FROM blocks WHERE id = $1 FOR NO KEY UPDATE', [user.block_id]); // two people can suggest the same thing at once
     if (user.blocked) fail('BLOCKED', 'Your account is blocked. Please talk to an admin.');
-    const types = await itemTypes(db, user.block_id), same = types.find((t) => plain(t.name) === plain(name));
+    const all = await allTypes(db, user), types = all.filter((t) => t.sees), same = all.find((t) => plain(t.name) === plain(name));
+    if (same && !same.sees) fail('NOT_FOR_YOU', 'This item is already in the app, but only women can use it there.');
     if (same) return { similar: [same], same: true };
     const { rows: open } = await db.query(
       `SELECT s.name, s.user_id FROM suggestions s JOIN users u ON u.id = s.user_id WHERE s.status = 'open' AND u.block_id = $1`, [user.block_id]);
@@ -52,7 +55,7 @@ export async function addItem(pool, userId, { typeId, model = '', note = '', boo
   const { rows: [item] } = await pool.query(
     `INSERT INTO items (type_id, owner_id, model, note, giveaway, bookable)
      SELECT t.id, $2, $4, $5, $6 AND NOT t.consumable, $3 AND NOT $6 AND NOT t.discreet AND NOT t.consumable FROM item_types t
-     WHERE t.id = $1 AND (t.block_id IS NULL OR t.block_id = (SELECT block_id FROM users WHERE id = $2)) AND (SELECT count(*) FROM items WHERE owner_id = $2 AND active) < 30 RETURNING id`, [typeId, userId, bookable, model, note, giveaway]);
+     WHERE t.id = $1 AND EXISTS (SELECT 1 FROM users u WHERE u.id = $2 AND (t.block_id IS NULL OR t.block_id = u.block_id) AND ${SEES('t.audience', 'u.gender')}) AND (SELECT count(*) FROM items WHERE owner_id = $2 AND active) < 30 RETURNING id`, [typeId, userId, bookable, model, note, giveaway]);
   return item ?? fail('BAD_INPUT', 'Choose an item from the list. You can list up to 30.');
 }
 
@@ -99,5 +102,5 @@ export const bookableItems = async (pool, user) => (await pool.query(
                     FROM taken WHERE item_id = i.id), '[]') AS taken
    FROM items i JOIN item_types t ON t.id = i.type_id JOIN users o ON o.id = i.owner_id
    WHERE o.block_id = $1 AND i.owner_id <> $2 AND i.active AND i.bookable AND NOT o.blocked AND NOT t.discreet AND NOT t.consumable
-     AND o.id NOT IN (${NEVER_WITH('$2')})
-   ORDER BY i.club IS NULL, t.name, i.id`, [user.block_id, user.id])).rows;
+     AND ${SUITS('t.audience', 'o.gender', '$3')} AND o.id NOT IN (${NEVER_WITH('$2')})
+   ORDER BY i.club IS NULL, t.name, i.id`, [user.block_id, user.id, user.gender])).rows;

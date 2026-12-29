@@ -14,6 +14,8 @@ export const MAX_OFFERS = 3;         // open requests that one person can answer
 export const DAILY_ASKS = 10;       // nobody is asked more often than this in one day
 export const MAX_SUGGESTIONS = 3;    // new items that one person can have waiting for the admin
 export const MAX_WRONG_CODES = 5;
+export const MAX_MESSAGES = 200;      // what one person can write in one booking
+export const MESSAGES_A_MINUTE = 12;
 export const MAX_PLACES = 3;         // how often one person can suggest another meeting place for one booking
 export const LATE_MINUTES = 10;      // how much longer the pickup waits after "10 minutes late" or a new place
 export const MAX_UPCOMING = 3;      // bookings one person can have waiting
@@ -34,6 +36,15 @@ export class RuleError extends Error {
 }
 
 export const fail = (code, message, details) => { throw new RuleError(code, message, details); };
+
+export const GENDERS = ['female', 'male'];
+
+// Some clothes, and private items (see item-types.js). The first one is for SQL: can this lender give this kind of item to this
+// borrower? The second one is the same rule in JavaScript, and the third one says who sees the item at all.
+export const SUITS = (audience, lender, borrower) => `(${audience} = 'all' OR COALESCE(${lender} = ${borrower} AND (${audience} = 'same' OR ${lender} = 'female'), false))`;
+export const suits = (audience, lender, borrower) => !audience || audience === 'all'
+  || (Boolean(lender) && lender === borrower && (audience === 'same' || lender === 'female'));
+export const SEES = (audience, gender) => `(${audience} <> 'women' OR COALESCE(${gender} = 'female', false))`;
 
 // Everyone who reported this person, or whom this person reported. The app never matches them again, also after an
 // admin closed the report. A loan that they already have goes on.

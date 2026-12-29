@@ -1,7 +1,8 @@
 // Fills a block with made-up students and items. No real people.
 import { transaction } from '../src/db.js';
-import { addAllItemTypes, ITEM_TYPES } from './item-types.js';
+import { addAllItemTypes, ITEM_TYPES, MODELS } from './item-types.js';
 
+// Women and men take turns in this list.
 const NAMES = ['Asha', 'Ravi', 'Meera', 'Kabir', 'Divya', 'Arjun', 'Fatima', 'Rohan', 'Sneha', 'Joseph', 'Priya', 'Imran'];
 
 // [name, share of students who own one, discreet, consumable]
@@ -14,12 +15,7 @@ const TYPES = [
   ['Extension board', 0.20], ['Multimeter', 0.05], ['Projector', 0],
 ];
 
-// Not every calculator will do, so some items have different models. The others have none.
-const MODELS = {
-  'Scientific calculator': ['Casio fx-991EX', 'Casio fx-82MS', 'Casio fx-991ES Plus'],
-  'Laptop charger': ['USB-C, 65 W', 'Dell round pin, 65 W', 'HP blue pin, 65 W'],
-  'HDMI cable': ['2 m'],
-};
+const SAMPLE_MODELS = { ...MODELS, 'HDMI cable': ['2 m'] };
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
@@ -47,13 +43,13 @@ export function createSampleBlock(pool, { name = 'Sample Block', students = 120,
     const people = Array.from({ length: students }, (_, i) => {
       const room = (Math.floor(i / 10) + 1) * 100 + (i % 10) + 1;
       return { name: NAMES[i % NAMES.length], room: String(room), email: `room${room}.block${block.id}@example.edu`,
-        role: i === 0 ? 'admin' : 'student', discreet: Math.random() < 0.4 };
+        role: i === 0 ? 'admin' : 'student', gender: i % 2 ? 'male' : 'female', discreet: Math.random() < 0.4 };
     });
     const { rows: users } = await db.query(
-      `INSERT INTO users (block_id, name, room, email, role, discreet_helper)
-       SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::boolean[]) RETURNING *`,
+      `INSERT INTO users (block_id, name, room, email, role, discreet_helper, gender)
+       SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::boolean[], $7::text[]) RETURNING *`,
       [block.id, people.map((p) => p.name), people.map((p) => p.room), people.map((p) => p.email),
-        people.map((p) => p.role), people.map((p) => p.discreet)]);
+        people.map((p) => p.role), people.map((p) => p.discreet), people.map((p) => p.gender)]);
 
     await db.query('UPDATE users SET spots = ARRAY[($2::text[])[1 + id % $3], ($2::text[])[1 + (id + 3) % $3]] WHERE block_id = $1', [block.id, PLACES, PLACES.length]);
 
@@ -65,14 +61,14 @@ export function createSampleBlock(pool, { name = 'Sample Block', students = 120,
     const items = [];
     for (const user of users)
       for (const [type, share] of [...TYPES, ...OTHERS])
-        if (Math.random() < share) items.push({ type: typeId(type), owner: user.id, club: null, bookable: Math.random() < 0.3 });
+        if (Math.random() < share && (user.gender === 'female' || types.find((t) => t.name === type).audience !== 'women')) items.push({ type: typeId(type), owner: user.id, club: null, bookable: Math.random() < 0.3 });
     items.push({ type: typeId('Projector'), owner: users[1].id, club: 'Film Club', bookable: true });
     items.push({ type: typeId('Multimeter'), owner: users[2].id, club: 'Robotics Club', bookable: true });
     await db.query(
       `INSERT INTO items (type_id, owner_id, club, bookable, model, note)
        SELECT * FROM unnest($1::int[], $2::int[], $3::text[], $4::boolean[], $5::text[], $6::text[])`,
       [items.map((i) => i.type), items.map((i) => i.owner), items.map((i) => i.club), items.map((i) => i.bookable),
-        items.map((i) => pick(MODELS[types.find((t) => t.id === i.type).name] ?? [''])), items.map(() => pick(NOTES))]);
+        items.map((i) => pick(SAMPLE_MODELS[types.find((t) => t.id === i.type).name] ?? [''])), items.map(() => pick(NOTES))]);
 
     await addPastAnswers(db, users, typeId('Iron'));
     return { block, users, types };

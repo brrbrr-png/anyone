@@ -11,7 +11,7 @@ import { createDemo, makeDemoLate, prepareLateDemo, skipDemoTime } from './demo.
 import { home } from './home.js';
 import { addItem, bookableItems, changeItem, itemTypes, myItems, mySuggestions, removeItem, suggestType } from './items.js';
 import { answerPlan } from './plans.js';
-import { fail, MAX_SPOTS, RuleError } from './rules.js';
+import { fail, GENDERS, MAX_SPOTS, RuleError } from './rules.js';
 
 // ---------- Checking what was sent ----------
 
@@ -36,6 +36,8 @@ const place = (body) => optional(body.place, 'meeting place', 60);
 // The places where someone spends most of their time: a short list without doubles.
 const spots = (list) => (Array.isArray(list) && list.length <= MAX_SPOTS ? [...new Set(list.map((spot) => text(spot, 'place', 60)))]
   : fail('BAD_INPUT', `Choose at most ${MAX_SPOTS} places.`));
+
+const gender = (value) => (GENDERS.includes(value) ? value : fail('BAD_INPUT', 'Choose female or male.'));
 
 const yesNo = (value, name) => (typeof value === 'boolean' ? value : fail('BAD_INPUT', `"${name}" must be true or false.`));
 
@@ -83,7 +85,7 @@ export function createApi(pool, settings) {
   api.post('/login/code', limitPerHour(300), async (req, res) => { await sendCode(pool, settings, req.body); res.json({ sent: true }); });
   api.post('/login', limitPerHour(600), async (req, res) => {
     const { email, code, name, room, blockId, areaId } = req.body;
-    res.json(await signIn(pool, settings, { email, code: text(code, 'code', 6), name: optional(name, 'name', 40),
+    res.json(await signIn(pool, settings, { email, code: text(code, 'code', 6), name: optional(name, 'name', 40), gender: req.body.gender == null ? undefined : gender(req.body.gender),
       room: optional(room, 'room', 10), spots: spots(req.body.spots ?? []), blockId: blockId == null ? undefined : whole(blockId, 'block'), areaId: areaId == null ? null : whole(areaId, 'place') }));
   });
   api.post('/demo', limitPerHour(100), async (req, res) => res.json(await createDemo(pool)));
@@ -111,12 +113,12 @@ export function createApi(pool, settings) {
   api.get('/home', act((req) => home(pool, secret, req.user)));
   api.patch('/me', act(async (req, userId) => {
     const { quiet = req.user.quiet, discreetHelper = req.user.discreet_helper, awayUntil, areaId = req.user.area_id } = req.body;
-    await pool.query('UPDATE users SET quiet = $2, discreet_helper = $3, away_until = $4, spots = $5, area_id = $6 WHERE id = $1',
+    await pool.query('UPDATE users SET quiet = $2, discreet_helper = $3, away_until = $4, spots = $5, area_id = $6, gender = $7 WHERE id = $1',
       [userId, yesNo(quiet, 'quiet'), yesNo(discreetHelper, 'discreetHelper'), awayUntil === undefined ? req.user.away_until : awayDate(awayUntil),
-        spots(req.body.spots ?? req.user.spots), await area(req.user, areaId)]);
+        spots(req.body.spots ?? req.user.spots), await area(req.user, areaId), req.body.gender === undefined ? req.user.gender : gender(req.body.gender)]);
   }));
 
-  api.get('/item-types', act((req) => itemTypes(pool, req.user.block_id)));
+  api.get('/item-types', act((req) => itemTypes(pool, req.user)));
   api.get('/item-types/suggestions', act((req, userId) => mySuggestions(pool, userId)));
   api.post('/item-types/suggestions', act((req) => suggestType(pool, req.user, {
     name: text(req.body.name, 'name', 40), group: text(req.body.group, 'group', 20), sure: yesNo(req.body.sure ?? false, 'sure') })));
@@ -137,7 +139,7 @@ export function createApi(pool, settings) {
   api.post('/asks', act(async (req, userId) => {
     const typeId = whole(req.body.typeId, 'item'), minutes = whole(req.body.minutes ?? 120, 'minutes');
     if (minutes < 5 || minutes > 720) fail('BAD_TIME', 'Choose between 5 minutes and 12 hours.');
-    if (!(await itemTypes(pool, req.user.block_id)).some((t) => t.id === typeId)) fail('BAD_INPUT', 'Choose an item from the list.');
+    if (!(await itemTypes(pool, req.user)).some((t) => t.id === typeId)) fail('BAD_INPUT', 'Choose an item from the list.');
     const { id: askId, status, asked } = await createAsk(pool, userId, { typeId, minutes, model: model(req.body), note: note(req.body), place: place(req.body), area: await area(req.user, req.body.areaId) });
     return { id: askId, status, asked: asked.length }; // how many, never who
   }));
@@ -165,7 +167,8 @@ export function createApi(pool, settings) {
     planId: id(req), bookingId: whole(req.body.bookingId, 'booking'), userId, yes: yesNo(req.body.yes, 'yes') })));
   api.post('/bookings/:id/cancel', act((req, userId) => cancelBooking(pool, { bookingId: id(req), userId })));
   api.post('/bookings/:id/fell-through', act((req, userId) => helperFellThrough(pool, { bookingId: id(req), userId })));
-  api.post('/bookings/:id/message', act((req, userId) => sendMessage(pool, { bookingId: id(req), userId, kind: text(req.body.kind, 'message', 20) })));
+  api.post('/bookings/:id/message', act((req, userId) => sendMessage(pool, { bookingId: id(req), userId,
+    ...(req.body.kind == null ? { text: text(req.body.text, 'message', 300) } : { kind: text(req.body.kind, 'message', 20) }) })));
   api.post('/bookings/:id/place', act((req, userId) => suggestPlace(pool, { bookingId: id(req), userId, place: text(req.body.place, 'meeting place', 60) })));
   api.post('/bookings/:id/place/answer', act((req, userId) => answerPlace(pool, {
     bookingId: id(req), userId, place: text(req.body.place, 'meeting place', 60), yes: yesNo(req.body.yes, 'yes') })));

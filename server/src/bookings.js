@@ -1,9 +1,10 @@
 // Booking ahead, picking up, returning, and everything that can go wrong in between.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { openAsk, reopenAsk } from './asks.js';
+import { CHAT_START, forgetChat, MESSAGES } from './chat.js';
 import { logEvent, transaction } from './db.js';
 import { OWNER_OUT, refuse, sameModel, takeTurn, usableUnits } from './planner.js';
-import { ANSWER_HOURS, ANSWER_MINUTES, checkCanBorrow, checkNotOwnCase, COLLECT_SECONDS, fail, HANDOVER_SECONDS, LATE_MINUTES, MAX_PLACES, MAX_UPCOMING, MAX_WRONG_CODES, NEVER_WITH, START_REMIND_MINUTES } from './rules.js';
+import { ANSWER_HOURS, ANSWER_MINUTES, checkCanBorrow, checkNotOwnCase, COLLECT_SECONDS, fail, HANDOVER_SECONDS, LATE_MINUTES, MAX_MESSAGES, MAX_PLACES, MAX_UPCOMING, MAX_WRONG_CODES, MESSAGES_A_MINUTE, NEVER_WITH, START_REMIND_MINUTES, SUITS, suits } from './rules.js';
 
 // Lock first, read second. If we did both at once and the planner switched the unit while we waited,
 // PostgreSQL would still look for the old item and find nothing.
@@ -20,6 +21,7 @@ export async function lockBooking(db, bookingId) {
 export async function setStatus(db, booking, status, { actor = null, note = null } = {}) {
   await db.query('UPDATE bookings SET status = $2 WHERE id = $1', [booking.id, status]);
   await logEvent(db, { ask: booking.ask_id, booking: booking.id, actor, what: status, note });
+  if (['returned', 'released', 'cancelled', 'lost'].includes(status)) await forgetChat(db, booking.id);
 }
 
 // ---------- Booking ahead ----------
@@ -44,7 +46,7 @@ export async function bookAhead(pool, userId, { itemId, typeId, model = null, no
         await takeTurn(db, user.block_id, typeId);
         const never = (await db.query(NEVER_WITH('$1::int'), [userId])).rows.map((r) => r.id);
         units = (await usableUnits(db, user.block_id, typeId))
-          .filter((u) => u.owner !== userId && !never.includes(u.owner) && (!area || u.area === area) && (model == null || sameModel(u.model, model))).map((u) => u.id);
+          .filter((u) => u.owner !== userId && !never.includes(u.owner) && (!area || u.area === area) && (model == null || sameModel(u.model, model)) && suits(u.audience, u.gender, user.gender)).map((u) => u.id);
         if (!units.length) fail('NOT_BOOKABLE', `Nobody ${area ? 'there ' : ''}has ${model == null ? 'one of these' : 'this model'} to book right now.${area ? ' You can look in the full campus.' : ''}`);
         itemId = await freeUnit(db, units, start, end);
         if (!itemId) return null; // answered below, after this connection is given back
@@ -55,7 +57,7 @@ export async function bookAhead(pool, userId, { itemId, typeId, model = null, no
              OR (b.status = 'out' AND upper(b.during) < now()))) AS not_back
          FROM items i JOIN item_types t ON t.id = i.type_id JOIN users o ON o.id = i.owner_id JOIN blocks bl ON bl.id = o.block_id
          WHERE i.id = $1 AND i.active AND i.bookable AND NOT t.discreet AND NOT t.consumable
-           AND o.block_id = $2 AND NOT o.blocked AND o.id NOT IN (${NEVER_WITH('$3::int')}) FOR SHARE OF i`, [itemId, user.block_id, userId]);
+           AND o.block_id = $2 AND NOT o.blocked AND o.id NOT IN (${NEVER_WITH('$3::int')}) AND ${SUITS('t.audience', 'o.gender', '$4::text')} FOR SHARE OF i`, [itemId, user.block_id, userId, user.gender]);
       if (!item) fail('NOT_BOOKABLE', 'This item cannot be booked ahead.');
       if (item.owner_id === userId) fail('YOUR_OWN', 'This one is already yours.');
       if (item.not_back) fail('NOT_BACK', 'This item has not come back yet, so it cannot be booked.');
@@ -177,11 +179,6 @@ async function findAnother(db, booking) {
 
 // ---------- Finding each other ----------
 
-// Ready-made messages instead of a chat, so there is nothing rude to moderate and no phone number to share.
-//   coming, here, late   before the pickup, from both people
-//   returning            from the borrower, on the way back
-const MESSAGES = { coming: 'I am on my way', here: 'I am here', late: 'I am 10 minutes late', returning: 'I am coming to return it' };
-
 const extraTime = (db, booking) => db.query( // the pickup waits longer, so nobody loses the item on the way
   `UPDATE bookings SET collect_by = greatest(collect_by, now()) + make_interval(secs => $2 / (
      SELECT bl.speedup FROM users u JOIN blocks bl ON bl.id = u.block_id WHERE u.id = $3)) WHERE id = $1`,
@@ -195,16 +192,23 @@ async function lockForMeeting(db, bookingId, userId) {
   if (!open) fail('TOO_LATE', 'This booking is already closed.');
   return booking;
 }
-// The messages start again after the pickup, because "I am here" from the pickup says nothing about the return. They also start
-// again when the booking moves to another owner, who never saw the old ones. "b" is the booking.
-export const CHAT_START = `COALESCE((SELECT max(id) FROM events WHERE booking_id = b.id AND what IN ('out', 'moved')), 0)`;
 const sentBefore = async (db, bookingId, userId, what, note = null) => (await db.query(
   `SELECT 1 FROM events e JOIN bookings b ON b.id = e.booking_id
    WHERE b.id = $1 AND actor_id = $2 AND what = $3 AND ($4::text IS NULL OR (e.note = $4 AND e.id > ${CHAT_START}))`, [bookingId, userId, what, note])).rowCount;
 
-export function sendMessage(pool, { bookingId, userId, kind }) {
+// Either their own words ("text"), or a quick message ("kind"). Nobody has to share a phone number.
+export function sendMessage(pool, { bookingId, userId, kind = null, text = null }) {
   return transaction(pool, async (db) => {
-    const booking = await lockForMeeting(db, bookingId, userId), note = Object.hasOwn(MESSAGES, kind) ? MESSAGES[kind] : fail('BAD_INPUT', 'Choose one of the messages.');
+    const booking = await lockForMeeting(db, bookingId, userId);
+    if (text) {
+      const { rows: [sent] } = await db.query(
+        `SELECT count(*)::int AS "all", count(*) FILTER (WHERE at > now() - interval '1 minute')::int AS recent
+         FROM events WHERE booking_id = $1 AND actor_id = $2 AND what = 'message'`, [bookingId, userId]);
+      if (sent.recent >= MESSAGES_A_MINUTE) fail('SLOW_DOWN', 'You are sending messages very fast. Please wait a minute.');
+      if (sent.all >= MAX_MESSAGES) fail('TOO_MANY', 'You cannot send more messages for this booking.');
+      return void await logEvent(db, { booking: bookingId, actor: userId, what: 'message', note: text });
+    }
+    const note = Object.hasOwn(MESSAGES, kind) ? MESSAGES[kind] : fail('BAD_INPUT', 'Write a message first.');
     if ((kind === 'returning') !== (booking.status !== 'held') || (kind === 'returning' && userId !== booking.borrower_id))
       fail('TOO_EARLY', 'You cannot send this message now.');
     if (booking.status === 'held' && booking.now < booking.starts - START_REMIND_MINUTES * 60_000)

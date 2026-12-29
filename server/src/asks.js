@@ -5,7 +5,7 @@
 import { logEvent, transaction } from './db.js';
 import { addItem } from './items.js';
 import { AGAIN_SECONDS, checkCanBorrow, COLLECT_SECONDS, DAILY_ASKS, fail, LATE_OFFER_HOURS, MAX_OFFERS, MAX_ROUNDS, NEAR_HOURS, NEVER_WITH, OFFER_SECONDS, QUIET_SECONDS, ROUND_SECONDS,
-  STILL_SECONDS } from './rules.js';
+  STILL_SECONDS, SUITS } from './rules.js';
 import { blockAverage, chooseHelpers, chooseNear, whyMe } from './who-to-ask.js';
 
 // True when item "i" is here and free for that many minutes from now.
@@ -32,7 +32,7 @@ const OPEN_TO_OFFERS = `(a.status = 'expired' AND a.quiet_until > now() - interv
 
 export async function lockAsk(db, askId) {
   const { rows: [ask] } = await db.query(
-    `SELECT a.*, u.block_id, bl.speedup, bl.demo, t.name AS type, t.discreet, COALESCE(a.quiet_until <= now(), false) AS quiet_over,
+    `SELECT a.*, u.block_id, u.gender, bl.speedup, bl.demo, t.name AS type, t.discreet, t.audience, COALESCE(a.quiet_until <= now(), false) AS quiet_over,
             ${OPEN_TO_OFFERS} AS "openToOffers",
             a.quiet_since IS NULL OR a.quiet_since > now() - make_interval(secs => ${COLLECT_SECONDS} / bl.speedup) AS fresh
      FROM asks a JOIN users u ON u.id = a.asker_id JOIN blocks bl ON bl.id = u.block_id JOIN item_types t ON t.id = a.type_id
@@ -94,9 +94,9 @@ async function startRound(db, ask) {
        AND (past.today < $6 OR $9) -- a judge may try the demo many times
        AND NOT EXISTS (SELECT 1 FROM pings WHERE ask_id = $7 AND user_id = u.id)
        AND NOT EXISTS (SELECT 1 FROM refusals WHERE booking_id = $8 AND owner_id = u.id)
-       AND u.id NOT IN (${NEVER_WITH('$4')})`,
+       AND ${SUITS('$13::text', 'u.gender', '$14::text')} AND u.id NOT IN (${NEVER_WITH('$4')})`,
     [ask.type_id, ask.minutes, ask.block_id, ask.asker_id, ask.discreet, DAILY_ASKS, ask.id, ask.replaces_booking, ask.demo, ask.model,
-      ask.place.split(',')[0].trim().toLowerCase(), ask.area_id]);
+      ask.place.split(',')[0].trim().toLowerCase(), ask.area_id, ask.audience, ask.gender]);
   if (!people.length) return ask.quiet_since ? stayQuiet(db, ask) : goQuiet(db, ask, ask.round ? 'Nobody else to ask' : 'Nobody here has one free');
 
   const { rows: [block] } = await db.query(
@@ -252,6 +252,7 @@ async function bookFrom(db, ask, ownerId, place) {
 // for this. Private items never show, and there are no names.
 const ON_THE_BOARD = `a.status = 'open' AND NOT t.discreet AND asker.block_id = $1 AND a.asker_id <> $2
   AND (a.area_id IS NULL OR a.area_id = (SELECT area_id FROM users WHERE id = $2))
+  AND ${SUITS('t.audience', '(SELECT gender FROM users WHERE id = $2)', 'asker.gender')}
   AND NOT EXISTS (SELECT 1 FROM pings WHERE ask_id = a.id AND user_id = $2 AND status = 'refused')
   AND a.asker_id NOT IN (${NEVER_WITH('$2')})`;
 const BOARD = `asks a JOIN item_types t ON t.id = a.type_id JOIN users asker ON asker.id = a.asker_id WHERE ${ON_THE_BOARD}`;
@@ -265,7 +266,8 @@ export const countOpenRequests = async (pool, user) =>
   (await pool.query(`SELECT count(*)::int AS n FROM ${BOARD}`, [user.block_id, user.id])).rows[0].n;
 
 async function checkCanVolunteer(db, ask, userId) {
-  const { rowCount } = await db.query('SELECT 1 FROM users WHERE id = $1 AND block_id = $2 AND NOT blocked AND ($3::int IS NULL OR area_id = $3)', [userId, ask.block_id, ask.area_id]);
+  const { rowCount } = await db.query(`SELECT 1 FROM users WHERE id = $1 AND block_id = $2 AND NOT blocked AND ($3::int IS NULL OR area_id = $3)
+    AND ${SUITS('$4::text', 'gender', '$5::text')}`, [userId, ask.block_id, ask.area_id, ask.audience, ask.gender]);
   if (!rowCount || ask.discreet || ask.asker_id === userId) fail('NOT_ASKED', 'You were not asked about this one.');
 }
 
@@ -328,7 +330,7 @@ export async function seeAsk(pool, { askId, userId }) {
             ${OPEN_TO_OFFERS} AS "openToOffers", t.consumable OR ${WOULD_KEEP('$2')} AS keep
      FROM asks a JOIN item_types t ON t.id = a.type_id JOIN users asker ON asker.id = a.asker_id JOIN users me ON me.id = $2
      LEFT JOIN pings p ON p.ask_id = a.id AND p.user_id = $2
-     WHERE a.id = $1 AND (p.user_id IS NOT NULL OR (NOT t.discreet AND asker.block_id = me.block_id AND a.asker_id <> $2
+     WHERE a.id = $1 AND (p.user_id IS NOT NULL OR (NOT t.discreet AND asker.block_id = me.block_id AND a.asker_id <> $2 AND ${SUITS('t.audience', 'me.gender', 'asker.gender')}
        AND (a.area_id IS NULL OR a.area_id = me.area_id))) AND a.asker_id NOT IN (${NEVER_WITH('$2')})`, [askId, userId]);
   if (!ask) fail('NOT_ASKED', 'You were not asked about this one.');
   return ask.mine || ask.status === 'open' ? ask : { id: ask.id, status: ask.status };
