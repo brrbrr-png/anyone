@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { GROUPS } from '../catalog.js';
 import { useAction, useData } from '../data.jsx';
-import { time } from '../format.js';
+import { lower, time } from '../format.js';
 import { go } from '../router.js';
 import { Choices, Field, Go, ItemStage, NoteField, Page, Problem, Row, Sticker, SureButton, Switch, TextButton } from '../ui.jsx';
 
@@ -82,7 +82,7 @@ function Form({ item, types, startType }) {
         {type?.discreet && <p className="empty">This is private. To get requests for it, turn on “Private requests” in Account.</p>}
         <Problem error={problem} />
         <button className="go" disabled={busy}>{busy ? 'Saving…' : item ? 'Save' : 'Add item'}</button>
-        {item && <SureButton disabled={busy} sure="Yes, remove it" onSure={remove}>Remove this item</SureButton>}
+        {item && <SureButton disabled={busy} ask={`Remove your ${lower(item.name)}?`} why="People can’t ask you for it any more." sure="Yes, remove it" onSure={remove}>Remove this item</SureButton>}
       </form>
     </Page>
   );
@@ -106,7 +106,7 @@ export function Suggest({ lend }) {
     <Page id="suggest" back={back} title="What is missing?" lead="An admin adds it, so everyone on the campus can use it.">
       <form className="form" onSubmit={submit}>
         <Field label="Name of the item" required minLength={2} maxLength={40} pattern=".*\S.*" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} hint="Only the item, for example “Kettle”. No brand." />
-        <Choices legend="Group" name="group" value={group} onChange={(g) => { setGroup(g); setMissing(''); }} problem={missing} options={Object.entries(GROUPS).map(([id, g]) => [id, g.name])} />
+        <Choices legend="Group" name="group" value={group} onChange={(g) => { setGroup(g); setMissing(''); }} problem={missing} className="chips three" options={Object.entries(GROUPS).map(([id, g]) => [id, g.name])} />
         <Problem error={problem} /><button className="go" disabled={busy}>{busy ? 'Checking…' : 'Send to the admin'}</button>
       </form>
     </Page>

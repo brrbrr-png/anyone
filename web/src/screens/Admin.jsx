@@ -24,7 +24,7 @@ export function Admin() {
           {data.reports.map((r) => (
             <article className="card" key={r.id}>{r.aboutMe ? <p><b>Someone reported you</b></p> : <><p><b>{r.reported}</b>, reported by {r.reporter}</p><p className="quote">{r.reason}</p></>}
               {r.mine ? <p className="empty">This is about you, so another admin must decide it.</p> : <div className="two"><Go plain disabled={busy} onClick={() => does(`/reports/${r.id}/dismiss`)}>Close report</Go>
-                <SureButton disabled={busy} sure={`Yes, block ${r.reported}`} onSure={() => does(`/people/${r.reported_id}/block`)}>Block {r.reported}</SureButton></div>}</article>))}
+                <SureButton disabled={busy} ask={`Block ${r.reported}?`} why="They can’t borrow or lend until an admin allows them again." sure={`Yes, block ${r.reported}`} onSure={() => does(`/people/${r.reported_id}/block`)}>Block {r.reported}</SureButton></div>}</article>))}
         </section>
         {data.stopped.length > 0 && <section><h2>Cannot borrow now</h2>
           {data.stopped.map((p) => <Row key={p.id} title={p.name} note={[p.blocked && 'Blocked', p.lost && `Lost: ${p.lost}`].filter(Boolean).join('. ')}
@@ -76,6 +76,6 @@ function Area({ area, save, remove, busy }) {
   return (
     <div className="card"><Field label={area ? 'Name' : 'Add a hostel'} maxLength={40} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
       <div className="two"><Go plain disabled={busy || !changed} onClick={() => save(name)}>{area ? 'Save' : 'Add'}</Go>
-        {area && <SureButton disabled={busy} sure={`Yes, remove ${area.name}`} onSure={remove}>Remove</SureButton>}</div></div>
+        {area && <SureButton disabled={busy} ask={`Remove ${area.name}?`} sure={`Yes, remove ${area.name}`} onSure={remove}>Remove</SureButton>}</div></div>
   );
 }

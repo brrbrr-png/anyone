@@ -222,7 +222,7 @@ h1 { font-size: 28px; line-height: 1.1; letter-spacing: -.02em }
 .opt:has(:checked)::after { content: ""; margin-left: auto; width: 9px; height: 16px; border: solid #231F20; border-width: 0 3px 3px 0; transform: translateY(-3px) rotate(42deg) }
 .trip { background: #fff; color: #231F20; border: 2px solid #231F20; border-radius: 12px; box-shadow: 3px 4px 0 #231F20 }
 .trip small { color: var(--quiet) }
-.code { border: 2px solid #231F20; border-radius: 12px }
+.code { border: 2px solid #231F20; border-radius: 12px; flex-direction: column; align-items: stretch; gap: 8px; text-align: center }
 .groups i { border: 2px solid #231F20; border-radius: 14px }
 .stage { border-bottom: 2px solid #231F20 }
 .stage.route { border-bottom: 2px solid #231F20; background: none }
@@ -330,12 +330,17 @@ div.row:hover .pic svg { transform: none }
 
 /* Finding each other before a meeting */
 .contact { display: grid; gap: 14px }
-.said { border: 2px solid #231F20; border-radius: 4px 14px 14px 14px; background: var(--bus); padding: 12px 14px; font-size: 18px }
-.said b::after { content: ':' }
-.said small { color: #231F20; white-space: nowrap }
+.contact h2 { margin: 0 }
+.chat { display: grid; gap: 10px }
+.chat li { max-width: 86%; justify-self: start }
+.chat small { display: block; margin-bottom: 3px; font-size: 15px; color: var(--quiet) }
+.chat p { width: fit-content; border: 2px solid #231F20; border-radius: 4px 14px 14px 14px; background: var(--bus); padding: 8px 14px; font-weight: 550; overflow-wrap: anywhere }
+.chat .mine { justify-self: end; text-align: right }
+.chat .mine p { margin-left: auto; border-radius: 14px 4px 14px 14px; background: #fff; text-align: left }
 .say { display: flex; flex-wrap: wrap; gap: 8px }
-.say h2 { flex-basis: 100%; margin: 0 }
-.say button { min-height: 48px; padding: 0 16px; border: 2px solid var(--edge); border-radius: 12px; background: #fff; font-weight: 600 }
+.say .empty { flex-basis: 100% }
+.say small { display: block; font-weight: 400; color: var(--quiet) }
+.say button { min-height: 48px; padding: 6px 16px; text-align: left; border: 2px solid var(--edge); border-radius: 12px; background: #fff; font-weight: 600 }
 
 /* The demo: phones next to each other on a computer, one at a time on a phone */
 .demo { padding: 24px 20px; display: grid; gap: 16px }
@@ -386,3 +391,19 @@ div.row:hover .pic svg { transform: none }
 .in-demo { scrollbar-width: none }
 .chip:has(:disabled) { opacity: .5; cursor: default }
 .end.answers { margin-top: 0; } /* the question comes first, and the code and the messages follow */
+
+/* A pop-up that asks "are you sure?" */
+.sure { width: min(400px,calc(100vw - 32px)); padding: 0; border: 2px solid #231F20; border-radius: 18px; background: #fff; color: #231F20; box-shadow: 5px 6px 0 #231F20 }
+.sure::backdrop { background: rgb(35 31 32 / .55) }
+.sure>div { display: grid; gap: 12px; padding: 22px 20px 20px }
+.sure h2 { font: 400 22px/1.2 var(--display); letter-spacing: -.015em; margin: 0; outline: 0; text-wrap: balance; overflow-wrap: anywhere }
+.sure p { color: var(--quiet); margin-bottom: 4px }
+
+/* A column never gets wider than the phone, also when a text box in it wants to be wide. */
+.start,.form,.field,.stack,.contact { grid-template-columns: minmax(0,1fr) }
+.note { display: grid; gap: 6px }
+.note .quote { margin: 0 }
+.search input::-webkit-search-cancel-button { appearance: none; width: 44px; height: 44px; cursor: pointer; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23231F20' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M2 2l12 12M14 2L2 14'/%3E%3C/svg%3E") no-repeat center }
+@media(max-width:349px) {
+  .chips.three { grid-template-columns: 1fr 1fr }
+}

@@ -32,7 +32,7 @@ function Waiting({ ask }) {
       stage={<Scene scene={`${ask.id}-${ask.asked}`} className="stage tall" html={board(picture, ask.asked)} play={(el) => search(el, ask.asked)} />}>
       <p className="empty">{ask.model ?? ask.item}{!ask.consumable && `, for ${lasts(ask.minutes)}`}{ask.place && <>, at {thePlace(placeName(ask.place))}</>}. {ask.area && `We ask only people who live in ${ask.area}. `}You can close the app. If alerts are on, we tell you when someone says yes.</p>
       <Quote>{ask.note}</Quote>
-      <div className="end"><Problem error={problem} /><Widen {...{ ask, run, busy, act }} plain /><SureButton disabled={busy} sure="Yes, cancel it" onSure={cancel}>Cancel request</SureButton></div>
+      <div className="end"><Problem error={problem} /><Widen {...{ ask, run, busy, act }} plain /><SureButton disabled={busy} ask="Cancel this request?" sure="Yes, cancel it" no="No, keep asking" onSure={cancel}>Cancel request</SureButton></div>
     </Page>
   );
 }
@@ -52,7 +52,7 @@ function Quiet({ ask }) {
       <div className="end"><Problem error={problem} />
         {ask.stillAsked && <Go disabled={busy} onClick={() => run(() => act('POST', `/asks/${ask.id}/keep`))}>Yes, keep looking</Go>}
         <Widen {...{ ask, run, busy, act }} plain={ask.stillAsked} />
-        <SureButton disabled={busy} sure="Yes, end it" onSure={end}>{ask.stillAsked ? 'No, end it' : 'I don’t need it any more'}</SureButton></div>
+        <SureButton disabled={busy} ask="End this request?" sure="Yes, end it" no="No, keep it open" onSure={end}>{ask.stillAsked ? 'No, end it' : 'I don’t need it any more'}</SureButton></div>
     </Page>
   );
 }

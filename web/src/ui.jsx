@@ -17,9 +17,9 @@ function Link({ to, children, ...rest }) {
 export function Page({ id, title, lead, above, intro, stage, tab, back, bare = false, children }) {
   const heading = useRef(null), data = useData();
   useEffect(() => { // a new screen starts at the top, and a screen reader reads its heading
-    document.title = title === 'Anyone?' ? title : `${title} | Anyone?`;
     if (!bare) { scrollTo(0, 0); heading.current?.focus({ preventScroll: true }); }
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { document.title = title === 'Anyone?' ? title : `${title} | Anyone?`; }, [title]);
   const alerts = data?.home ? countOf(waitingForMe(data.home)) : 0;
   const tabs = (icons) => TABS.map(([to, icon, name]) => (
     <Link key={to} to={to} aria-current={tab === to ? 'page' : undefined}>{icons && <Icon name={icon} />}{name}</Link>));
@@ -183,9 +183,21 @@ export const AreaField = ({ label, hint, none, areas, value, onChange, words = (
     </select>)}</Field>
 );
 
-// Asks "are you sure?" in the button itself, for things that can't be undone.
-export function SureButton({ children, sure, onSure, ...rest }) {
-  const [asked, setAsked] = useState(false);
-  useEffect(() => { if (asked) { const timer = setTimeout(() => setAsked(false), 6000); return () => clearTimeout(timer); } }, [asked]);
-  return <button type="button" className="plain" {...rest} onClick={() => (asked ? (setAsked(false), onSure()) : setAsked(true))}>{asked ? sure : children}</button>;
+// For things that can't be undone: a pop-up asks first. "ask" is the question, and "sure" is the yes.
+export function SureButton({ children, ask, why, sure, no = 'No, go back', onSure, ...rest }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="plain" {...rest} onClick={() => setOpen(true)}>{children}</button>
+    {open && <Sure {...{ ask, why, sure, no, onSure }} onClose={() => setOpen(false)} />}
+  </>;
+}
+function Sure({ ask, why, sure, no, onSure, onClose }) {
+  const box = useRef(null), id = useId(), close = () => { box.current.close(); onClose(); }; // the browser goes back to the button
+  useEffect(() => { if (!box.current.open) box.current.showModal(); }, []);
+  return (
+    <dialog ref={box} className="sure" aria-labelledby={id} onClose={onClose} onClick={(e) => { if (e.target === box.current) close(); }}>
+      <div><h2 id={id} tabIndex={-1} autoFocus>{ask}</h2>{why && <p>{why}</p>}
+        <Go onClick={() => { close(); onSure(); }}>{sure}</Go><Go plain onClick={close}>{no}</Go></div>
+    </dialog>
+  );
 }
