@@ -36,7 +36,7 @@ function nextStep(home, names, late) {
     text: `${asker} has an HDMI cable next, but it did not come back. The app looks for another one and asks everyone who must agree. It can take some seconds until the question arrives.` };
   const ask = home?.ask, loan = home?.borrowing.find((b) => b.askId && b.askId === ask?.id);
   if (loan?.status === 'held') return { key: 'meet', step: 3, title: `On ${loan.person}’s phone, type this code`, phones: [phone(loan.person)], code: loan.code, taps: ['Hand it over'],
-    text: `When they meet, ${asker} shows the code. ${loan.person} types it first and then gives the iron, so there is always a record. You can also try the messages and “Meet at another place”.` };
+    text: `When they meet, ${asker} shows the code. ${loan.person} types it first and then gives the iron, so there is always a record. If you do not see the box for the code, tap Activity and then “Your iron”.` };
   if (loan?.saysReturned) return { key: 'back', step: 4, title: `On ${loan.person}’s phone, tap`, phones: [phone(loan.person)], taps: ['I got it back'], text: 'The owner confirms that the iron is back.' };
   if (loan) return { key: 'return', step: 4, title: `Give it back. On ${asker}’s phone, tap`, phones: [0], taps: ['I returned it', 'Yes, I returned it'], text: `${asker} has the iron now.` };
   if (ask?.offers.length && ask.status !== 'matched') return { key: 'offer', step: 2, title: `Someone made an offer. On ${asker}’s phone, tap`, phones: [0], taps: ['The bell', `${ask.offers[0].person} has an iron for you`, 'Yes, I still need it'],
@@ -51,18 +51,26 @@ function nextStep(home, names, late) {
 }
 
 export default function Demo() {
-  const [data, setData] = useState(demo.read), [shown, setShown] = useState(0), [news, setNews] = useState(''), [late, setLate] = useState(false), { run, busy, problem } = useAction();
-  const start = () => run(async () => { const made = await call('POST', '/demo'); demo.save(made); setNews(''); setLate(false); setShown(0); setData(made); });
+  const [data, setData] = useState(demo.read), [shown, setShown] = useState(0), [news, setNews] = useState(''), [late, setLate] = useState(false), [opened, setOpened] = useState({}), { run, busy, problem } = useAction();
+  const start = () => run(async () => { const made = await call('POST', '/demo'); demo.save(made); setNews(''); setLate(false); setOpened({}); setShown(0); setData(made); });
   const tokens = data?.phones.map((p) => p.token), home = useBorrower(tokens?.[0]), names = data?.phones.map((p) => p.name) ?? [];
   const step = data && nextStep(home, names, late), first = step?.phones[0];
   // A small screen shows one phone, so it changes to the one that the step needs.
   useEffect(() => { if (first !== undefined) setShown(first); }, [step?.key, first]);
 
-  const askForMe = () => run(async () => { setNews(''); await call('POST', '/asks', { token: tokens[0], body: { typeId: data.typeId, minutes: 60, place: PLACE } }); });
+  // A button did what a person would tap, so we open the page that this phone would show now.
+  const open = (phone, page) => setOpened((pages) => ({ ...pages, [phone]: page }));
+  const askForMe = () => run(async () => {
+    setNews('');
+    const { id } = await call('POST', '/asks', { token: tokens[0], body: { typeId: data.typeId, minutes: 60, place: PLACE } });
+    open(0, `request?${id}`); // the number is only there to load it again for the next request
+  });
   // Three real requests at the same moment. The database lets only one of them win.
   const race = () => run(async () => {
     const answers = await Promise.all(tokens.slice(1).map((token) => call('POST', `/asks/${home.ask.id}/accept`, { token }).catch(() => null)));
-    const won = answers.findIndex((a) => a?.accepted), others = answers.filter((a) => a?.reason === 'matched').length;
+    const won = answers.findIndex((a) => a?.accepted);
+    if (won >= 0) open(won + 1, `booking/${answers[won].bookingId}`); // the page with the box for the code
+    const others = answers.filter((a) => a?.reason === 'matched').length;
     setNews(won < 0 ? '' : `All three said yes at the same moment. ${names[won + 1]} was first. The other ${others} see that someone else was faster. One iron, one yes.`);
   });
   const skip = () => run(async () => { setNews(''); await call('POST', '/demo/skip', { token: tokens[0] }); });
@@ -105,7 +113,7 @@ export default function Demo() {
         {all.map(([n, name, role]) => (
           <figure key={`${data.blockId}-${n}`} className={`${shown === n ? 'shown' : ''} ${step.phones.includes(n) ? 'use' : ''}`}>
             <figcaption><b>{name}</b> {role}{step.phones.includes(n) && <span className="here">Use this phone</span>}</figcaption>
-            <div className="glass"><iframe src={`/phone/${n}/${n === ADMIN ? 'admin' : ''}`} title={`${name}’s phone`} /></div></figure>))}
+            <div className="glass"><iframe src={`/phone/${n}/${n === ADMIN ? 'admin' : opened[n] ?? ''}`} title={`${name}’s phone`} /></div></figure>))}
       </div>
     </main>
   );
