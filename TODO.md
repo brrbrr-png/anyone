@@ -10,7 +10,6 @@ Rules for this file:
 
 | # | Work | Who | Why |
 |---|---|---|---|
-| 1 | Merge PR 2 (race test) and PR 3 (website) into the main repository | Repository owner | The live link must run the main version. Both changed some of the same test files, so check for conflicts |
 | 2 | Live link on a host that always runs, with a database | Live link | Without a live link we are disqualified. Vercel stops our timers |
 | 3 | Sign-in email on the live link | Live link | Students cannot join without it. Judges can use the demo |
 | 4 | Race check on the live link, 20 of 20 | Live link | It proves "no double booking" on the real server |
@@ -25,16 +24,12 @@ Rules for this file:
 
 ## 2. Bugs and problems to fix (not solved yet)
 
-**These are actual problems in the app now.** Most of them come from an independent review of all rules on 29 December 2026. That review found 20 points. Only the six most important ones are fixed (see `WHAT-WE-BUILT.md`). All problems below are still open.
+**These are actual problems in the app now.** Most of them come from an independent review of all rules on 29 December 2026. The most important problems are fixed (see `WHAT-WE-BUILT.md`). Numbers 1, 2, 3, 4, 7 and 20 were in this list and are fixed too, so those numbers are missing. All problems below are still open.
 
 ### Safety and privacy
 
 | # | Problem now | Fix |
 |---|---|---|
-| 1 | Two people can be matched again after one reported the other, also after an admin closes the report | Never match these two people: not in a request, an offer, a booking for later, or a plan |
-| 2 | Alerts **after** the yes show the name of a private item on a locked phone. The admin list shows it too | Write "your item" for private items |
-| 3 | For later bookings, both people see the name before the yes. Sign-up promises "only after a yes" | Hide the names until the yes |
-| 4 | The server gives the owner's name for each item that can be booked. The website does not show it, but a person can read it | Remove the name from that answer |
 | 5 | An admin cannot make a new item private. For example, "Tampons" would be a normal item with its name in Open requests | A switch "Private" when the admin adds the item |
 
 ### Abuse
@@ -42,7 +37,6 @@ Rules for this file:
 | # | Problem now | Fix |
 |---|---|---|
 | 6 | About 10 times "ask and cancel" can use all daily alerts of up to 20 people. Real requests then do not reach them | After some cancels in one hour, the person must wait |
-| 7 | An admin can decide their own loan, and close a report about themselves | Refuse it when the admin is one of the two people |
 | 8 | A person with a late or lost item can still collect an item that they booked before | Check again at the pickup |
 | 9 | Email addresses with "+" are accepted, so one person can perhaps make two accounts | Refuse "+" |
 | 10 | A helper can offer, take the offer back, and offer again. Each time the borrower gets an alert | One offer for each request |
@@ -60,7 +54,6 @@ Rules for this file:
 | 17 | An owner sets "I'm away" while their item is out. The borrower cannot return it, and becomes late | Warn the owner, and let the borrower say "I could not return it" |
 | 18 | A late loan gives one alert, and then nothing more | Remind them again |
 | 19 | An admin frees an item before the booking starts. The borrower gets no help, but our text promises it | Search again, or correct the text |
-| 20 | Demo only: a booking for later that starts in less than about 7 minutes ends before the owner can answer | Use the same speed for both times |
 
 ## 3. Decisions to be taken (the team must decide)
 
@@ -74,7 +67,7 @@ Rules for this file:
 | 4 | A person can choose any hostel, and change it at any time. Must we check it? It can be a safety problem | Say "people who say that they live in …", and allow one change in 30 days |
 | 5 | A request at 3:00 at night can wake people. Do we want a rule? | "Quiet until 08:00" as a choice |
 | 6 | A textbook can be borrowed for 12 hours maximum, but a student often needs it for days | Longer loans for books, or no books in the list |
-| 7 | Who are the admins? If one admin has a problem of their own, another admin must decide | Two admins minimum |
+| 7 | Who are the admins? The app does not let an admin decide about themselves, so with only one admin nobody can settle that admin's own problem | Two admins minimum |
 | 8 | The map places are in the code. Must an admin be able to change them? | Not for this contest |
 
 ### A small chat between the borrower and the owner
@@ -108,7 +101,7 @@ Rules for this file:
 
 ### Items that depend on gender
 **Why we think about it:** some items are for one gender, for example sanitary pads, or some clothes. A person can feel uncomfortable when they ask or get the request, and the wrong type of clothes helps nobody.
-**Now:** the app does not ask for gender. Sanitary pads are a private item: only people who turned on "Private requests" get the question, and the first alert does not name the item (later alerts do, see part 2). For clothes, the borrower can write the size and type in the description.
+**Now:** the app does not ask for gender. Sanitary pads are a private item: only people who turned on "Private requests" get the question, and no alert names the item. For clothes, the borrower can write the size and type in the description.
 
 **Questions for the team:**
 - Is the private setting enough for sanitary pads, or do we need more?

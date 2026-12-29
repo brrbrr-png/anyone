@@ -2,7 +2,7 @@
 
 This file describes the app **as it is now**: each feature, each rule, each special case, and the reason for each decision.
 
-- Last update: 29 December 2026. All 198 server tests pass. An independent review of all rules is done: the six most important problems are fixed. The other problems are **not solved yet**: see parts 2 and 3 of `TODO.md`.
+- Last update: 29 December 2026. All 209 server tests pass. One of them, about two transactions that wait for each other, sometimes fails because it counts the tries too strictly. An independent review of all rules is done, and the most important problems are fixed. The other problems are **not solved yet**: see parts 2 and 3 of `TODO.md`.
 - What comes next is in `TODO.md`. When a part is finished, it moves from there to this file.
 - The short version, with the setup, is `README.md`.
 
@@ -229,7 +229,7 @@ The borrower chooses a day and a time, up to 14 days ahead and 12 hours maximum.
 
 ## 9. Meet each other
 
-After the yes, both people see the name, the place, and the time limit.
+Before the yes, nobody sees a name: the borrower reads "We asked the owner", and the owner reads "Someone wants your iron". After the yes, both people see the name, the place, and the time limit.
 
 - **Ready messages:** "I am on my way", "I am here", "I am 10 minutes late", and "I am coming to return it".
 - **"Meet at another place":** one person suggests a place. The old place stays until the other person agrees.
@@ -349,9 +349,10 @@ There are two ways to learn about something: an alert on the phone (also when th
 
 | Rule | Reason |
 |---|---|
-| No names before a yes | Without this rule, a person with fake items can learn who is where |
+| No names before a yes: not in a request, a booking for later, a plan, or the list of items | Without this rule, a person with fake items can learn who is where |
 | Private items: only people who turned on "Private requests" are asked | Not each person wants this question |
-| A locked phone shows "a private item", without name, place or description | Other people can see the phone |
+| An alert never names or describes a private item. Before the yes it says "a private item" and shows no place. After the yes it says "your item" or "the item", with the meeting place | Other people can see the phone |
+| The admin also sees only "Private item" | They can settle a problem without knowing what it is |
 | The app has no GPS and says that it does not know where people are | A closed website cannot read the position, and people do not want this |
 | Descriptions are only shown, never followed or searched | A person decides if the item is suitable |
 | Demo data is made up | We do not use data of real students |
@@ -360,13 +361,15 @@ There are two ways to learn about something: an alert on the phone (also when th
 
 - A person can report a request that they saw, or a person that the app connected them with. One open report for each person.
 - The reporter does not learn who wrote a request.
+- After a report, the app never matches these two people again: not in a request, an offer, a booking for later, or a plan. This stays when an admin closes the report. A loan that they already have goes on.
+- An admin cannot decide their own loan, a report that they wrote or that is about them, or their own block. Another admin must do it, so a campus needs two admins.
 - An admin sees only their own campus: the reports, the active loans with their full history, the people who cannot borrow, the suggested items, and the hostels.
 
 | Action of the admin | Result |
 |---|---|
 | Block a person | Their request ends, their reservations are free, and their borrowers get another owner |
 | Allow a person | They can borrow again |
-| Dismiss a report | Nothing else changes |
+| Dismiss a report | The report is closed. The two people are still never matched |
 | Free an item | For a pickup that hangs. The borrower gets help to find another item |
 | Add or refuse a suggested item | The full campus can use it, or the student sees that it was refused |
 | Add, rename or remove a hostel | People can choose it at sign-in and for a request |
@@ -380,7 +383,8 @@ There are two ways to learn about something: an alert on the phone (also when th
 
 - A yellow card tells each step, and has a button "Do it for me".
 - Special buttons: "All three say yes at once", "Nobody answers for 2 hours", and "Make an item late".
-- The timers run 4 times faster. 12 times was too fast to read.
+- After "All three say yes at once", the winner's phone opens the page with the box for the code.
+- The timers run 4 times faster, also the time to answer a booking for later. 12 times was too fast to read.
 - The daily limit is off in the demo, so a judge can try it many times.
 - Each visitor has their own campus, so two judges do not disturb each other.
 
@@ -479,10 +483,8 @@ These numbers are our choice. They are not measured. They are in `server/src/rul
 - The seven map places are examples, and are fixed in the code.
 - The app does not know hostel closing times. At night, the borrower must choose "Only people who live in …".
 - A long chain needs up to 6 yeses, so it will often fail.
-- A person who reported another person can still be matched with them.
 - If the owner gives the item before they type the code, a borrower can still cancel, and there is no record.
-- The names of the two people are visible in a request for later, before the yes.
 - The app does not check that a person really lives in the hostel that they choose.
-- An admin can see the names of private items in the list of active loans. Alerts about a private item **after** the yes also show its name.
+- With only one admin, nobody can settle a problem with that admin's own loan.
 - A person who asks and cancels again and again uses the daily alerts of the helpers.
 - **Not tested yet:** alerts on real phones, the live link, and many users at the same time.

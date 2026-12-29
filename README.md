@@ -80,7 +80,7 @@ Open phones get live updates: PostgreSQL tells every server who should look agai
 - **People who are probably near are asked first.** These are people who live at the meeting place, or who asked, lent or borrowed there in the last two hours. After them come the people who told us that they spend most of their time there. Then we ask the rest of the campus. We use no GPS, because a closed website can't read it.
 - **The borrower chooses who sees the request:** the full campus, or only the people who live in one hostel. They can open it to the full campus later with one tap.
 - **It shows no name.** Someone could add fake items to learn who is where. The names appear only after a yes.
-- **A few words can go with each request and each item**, up to 80 characters, for example "round pin, for a Dell laptop". The app only shows them. A person decides if the item is suitable. Private items never show words, names or places on a locked phone.
+- **A few words can go with each request and each item**, up to 80 characters, for example "round pin, for a Dell laptop". The app only shows them. A person decides if the item is suitable. A private item never shows its name or description on a locked phone.
 - **One person gets at most 10 requests a day** for items that others need now.
 
 ### A request stays open until the borrower ends it
@@ -111,7 +111,7 @@ Open phones get live updates: PostgreSQL tells every server who should look agai
 - **The owner doesn't confirm a return:** the borrower taps "I returned it". They can borrow again at once, and the loan closes after 24 hours if the owner doesn't object.
 - **Something is broken or lost:** the admins get an alert, see the full history of the loan, and decide. Someone who lost an item can't borrow until an admin allows it.
 - **An item is missing from the list:** a student can suggest it. The app first shows items with almost the same name, and then an admin adds it or not. It is added for that campus only.
-- **Rude or fake requests:** anyone can report a request or a person. An admin can block and unblock people.
+- **Rude or fake requests:** anyone can report a request or a person. The app never matches these two people again. An admin can block and unblock people, but cannot decide about themselves.
 
 ### When an item is late
 
