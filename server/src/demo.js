@@ -4,7 +4,7 @@ import { createSession } from './auth.js';
 import { transaction } from './db.js';
 import { fail } from './rules.js';
 
-const SPEEDUP = 12;            // 2 minutes becomes 10 seconds
+const SPEEDUP = 4;             // 2 minutes become 30 seconds: quick, but with enough time to read
 const LATE_ITEM = 'HDMI cable'; // used to show what happens when an item is late
 const SHOWN_ITEM = 'Iron';     // only the helpers on screen own one, so the visitor sees everyone who is asked
 
@@ -26,6 +26,14 @@ export async function createDemo(pool) {
       admin: await phone(admin, 'admin'),
     };
   });
+}
+
+// Nobody answers: moves the visitor's open request two hours on. Everything after that is the normal app.
+export async function skipDemoTime(pool, user) {
+  const { rowCount } = await pool.query(
+    `UPDATE asks SET quiet_since = now() - interval '2 hours', quiet_until = now(), next_round_at = now(), still_asked = false
+     WHERE asker_id = $1 AND status = 'open' AND (SELECT demo FROM blocks WHERE id = $2)`, [user.id, user.block_id]);
+  if (!rowCount) fail('NOT_READY', 'First ask for an item.');
 }
 
 // ---------- When an item is late ----------

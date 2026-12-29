@@ -48,23 +48,32 @@ const spot = (place) => (place ? ` Meet at: ${place}.` : '');
 // Alerts with the same tag replace each other, so "Sorted" takes the place of the question on the phone.
 async function alertsForAsk(pool, event) {
   const { rows: [ask] } = await pool.query(
-    `SELECT a.*, t.name AS type, t.discreet FROM asks a JOIN item_types t ON t.id = a.type_id WHERE a.id = $1`, [event.ask_id]);
+    `SELECT a.*, t.name AS type, t.discreet, t.consumable FROM asks a JOIN item_types t ON t.id = a.type_id WHERE a.id = $1`, [event.ask_id]);
   const { rows: pings } = await pool.query('SELECT * FROM pings WHERE ask_id = $1', [event.ask_id]);
   const tag = `ask-${ask.id}`;
   // A private item shows neither its name nor the description, because others can see a locked phone.
   const item = ask.discreet ? 'a private item' : `"${ask.model ? `${ask.type} (${ask.model})` : ask.type}"`;
-  const sorted = () => pings.filter((p) => p.status === 'cleared')
-    .map((p) => ({ userId: p.user_id, tag, title: 'Sorted, thanks!', body: 'You can ignore the last request.', silent: true }));
+  const endedNow = (p) => ['too_late', 'refused'].includes(p.status) && p.offer_at?.getTime() === event.at.getTime();
+  // "Sorted" only when the borrower really has one. People whose offer just ended get a real alert, because they may be waiting.
+  const over = (title, body) => pings.filter((p) => p.status === 'cleared' || endedNow(p))
+    .map((p) => ({ userId: p.user_id, tag, title, body, silent: !endedNow(p) }));
 
   switch (event.what) {
     case 'round':
     case 'asked_again': // the ones who were asked in the same step as this event
       return pings.filter((p) => p.status === 'waiting' && p.sent_at.getTime() === event.at.getTime())
         .map((p) => ({ userId: p.user_id, question: ask.id, tag, title: `${near(ask.place)}Someone needs ${item}`,
-          body: `Now, for ${lasts(ask.minutes)}.${ask.discreet ? '' : `${spot(ask.place)}${quote(ask.note)}`}` }));
-    case 'accepted': return sorted();
-    case 'cancelled': return sorted();
-    case 'expired': return [{ userId: ask.asker_id, tag, title: 'Nobody found this time', body: 'Open the app to ask again, or to book it for later.' }];
+          body: `Now${ask.consumable ? '' : `, for ${lasts(ask.minutes)}`}.${ask.discreet ? '' : `${spot(ask.place)}${quote(ask.note)}`}` }));
+    case 'accepted':
+    case 'offer_taken': return over('Sorted, thanks!', 'Someone else was faster. You can ignore the last request.');
+    case 'cancelled': return over('Not needed any more', 'They ended the request. You can ignore it.');
+    case 'offer_refused': return over('Not needed any more', 'They do not need it now. Thank you for offering.');
+    case 'offer_ended': return over('No answer yet', 'They did not answer, so you do not need to wait.');
+    case 'quiet': return ask.round ? [{ userId: ask.asker_id, tag, title: 'Nobody said yes yet', body: 'Your request stays open. We tell you when someone can help.' }] : [];
+    case 'offered': return pings.filter((p) => p.status === 'offered' && p.user_id === event.actor_id)
+      .map(() => ({ userId: ask.asker_id, tag, title: `Someone can give you ${item}`, body: 'Do you still need it? Please answer in the app.' }));
+    case 'still_need': return [{ userId: ask.asker_id, tag, title: `Do you still need ${item}?`, body: 'Without an answer, we end your request soon.' }];
+    case 'expired': return [{ userId: ask.asker_id, tag, title: 'Your request has ended', body: `Open the app to ask again${ask.consumable ? '' : ', now or for later'}.` }];
     case 'reopened': return [{ userId: ask.asker_id, tag, title: 'Looking for someone else', body: 'The first pickup did not happen, so we are asking other people.' }];
     default: return [];
   }
@@ -72,28 +81,34 @@ async function alertsForAsk(pool, event) {
 
 async function alertsForBooking(pool, event) {
   const { rows: [b] } = await pool.query(
-    `SELECT b.*, lower(b.during) AS starts, upper(b.during) AS ends, i.owner_id, ${ITEM_NAME} AS type, o.name AS owner, p.name AS borrower, i.note AS item_note,
-            COALESCE(NULLIF(b.place, ''), NULLIF(o.place, ''), CASE WHEN o.room <> '' THEN 'Room ' || o.room END, '') AS meet,
+    `SELECT b.*, lower(b.during) AS starts, upper(b.during) AS ends, i.owner_id, ${ITEM_NAME} AS type, o.name AS owner, p.name AS borrower, i.note AS item_note, t.consumable OR i.giveaway AS keep,
+            COALESCE(NULLIF(b.place, ''), CASE WHEN o.room <> '' THEN 'Room ' || o.room END, '') AS meet,
             (SELECT owner_id FROM items WHERE id = $2) AS old_owner_id, ${UNIT_LOST} AS unit_lost
      FROM bookings b JOIN items i ON i.id = b.item_id JOIN item_types t ON t.id = i.type_id
      JOIN users o ON o.id = i.owner_id JOIN users p ON p.id = b.borrower_id WHERE b.id = $1`, [event.booking_id, event.from_item_id]);
   const to = (userId, title, body) => ({ userId, title, body, tag: `booking-${b.id}` });
   const both = (title, body) => [b.borrower_id, b.owner_id].filter((id) => id !== event.actor_id).map((id) => to(id, title, body));
 
+  const sender = event.actor_id === b.owner_id ? b.owner : b.borrower;
+
   switch (event.what) {
-    case 'accepted': return [to(b.borrower_id, `${b.owner} said yes!`, `Pick up "${b.type}" by ${time(b.collect_by)}.${spot(b.meet)}${quote(b.item_note)}`)];
-    case 'booked': return b.confirmed_at === null
-      ? [to(b.owner_id, `Can you lend "${b.type}" to ${b.borrower}?`, `From ${time(b.starts)} to ${time(b.ends)}.${spot(b.place)}${quote(b.note)} Please answer in the app by ${time(b.answer_by)}.`)]
-      : [to(b.owner_id, `${b.borrower} booked "${b.type}"`, `From ${time(b.starts)} to ${time(b.ends)}.${spot(b.place)}${quote(b.note)}`)];
+    case 'accepted': return [to(b.borrower_id, `${b.owner} said yes!`, `Pick up "${b.type}" by ${time(b.collect_by)}.${b.keep ? ' You can keep it.' : ''}${spot(b.meet)}${quote(b.item_note)}`)];
+    case 'booked': return [
+      to(b.owner_id, `Can you lend "${b.type}" to ${b.borrower}?`, `From ${time(b.starts)} to ${time(b.ends)}.${spot(b.place)}${quote(b.note)} Please answer in the app by ${time(b.answer_by)}.`)];
     case 'confirmed': return [to(b.borrower_id, `${b.owner} said yes`, `"${b.type}" is yours from ${time(b.starts)} to ${time(b.ends)}.${spot(b.meet)}${quote(b.item_note)}`)];
+    case 'offer_taken': return [to(b.owner_id, `${b.borrower} still needs it`, `Please bring it by ${time(b.collect_by)}.${spot(b.meet)}`)];
+    case 'message': return both(`${sender}: ${event.note}`, `${b.status === 'held' ? `The pickup is by ${time(b.collect_by)}.` : 'It is about the return.'}${spot(b.meet)}`);
+    case 'place_asked': return both(`${sender} wants to meet at another place`, `${event.note}? Please answer in the app.`);
+    case 'place_agreed': return both(`${sender} agreed`, `The new meeting place is: ${event.note}.`);
+    case 'place_kept': return both(`${sender} wants to keep the old place`, b.meet ? `Meet at: ${b.meet}.` : 'You can suggest another one.');
     case 'check': return b.check_by === null ? [] : [
       to(b.owner_id, 'Is this still OK?', `${b.borrower} comes for your "${b.type}" at ${time(b.starts)}. Please tap yes or "I can't" in the app.`)];
     case 'unsure': return !b.unsure || b.status !== 'held' ? [] : [
       to(b.borrower_id, 'Your booking is not certain', `${b.owner} has not answered us about "${b.type}" at ${time(b.starts)}. Your booking stays${
         b.any_unit ? ', and we look for a backup.' : ', but you can cancel it and book another one.'}`)];
-    case 'cancelled': return both('Booking cancelled', `"${b.type}" is free again.`);
+    case 'cancelled': return both(b.confirmed_at === null ? 'Request cancelled' : 'Booking cancelled', `"${b.type}" is free again.`);
     case 'released': return both(b.confirmed_at === null ? 'Request closed' : 'Pickup released', `${event.note}. "${b.type}" is no longer reserved.${
-      b.ask_id || b.any_unit || b.starts <= event.at ? '' : ' You can book any other one instead.'}`);
+      b.ask_id || b.any_unit || b.starts <= event.at ? '' : ' You can ask for another one instead.'}`);
     case 'due_soon': return [to(b.borrower_id, `Please return "${b.type}" soon`, `It is due back at ${time(b.ends)}.`)];
     case 'says_returned': return [to(b.owner_id, `Do you have "${b.type}" back?`, `${b.borrower} says that they returned it. Please answer in the app. After 24 hours without an answer, we close the loan.`)];
     case 'late': return b.claimed_back_at ? [] : both(`"${b.type}" is late`, 'Please return it, or confirm that it came back.');
@@ -109,6 +124,11 @@ async function alertsForBooking(pool, event) {
     case 'starts_soon': return b.status !== 'held' ? [] : [
       to(b.borrower_id, `"${b.type}" at ${time(b.starts)}`, `Pick it up from ${b.owner}.${spot(b.meet)}`),
       to(b.owner_id, `${b.borrower} comes at ${time(b.starts)}`, `For your "${b.type}". If you can't, please tell us in the app now.`)];
+    case 'handover_asked': return b.status !== 'held' ? [] : [
+      to(b.borrower_id, `Do you have "${b.type}" now?`, `Nobody typed the code. Please answer in the app by ${time(b.collect_by)}.`),
+      to(b.owner_id, `Did you give "${b.type}" to ${b.borrower}?`, `Nobody typed the code. Without an answer by ${time(b.collect_by)}, it is free again.`)];
+    case 'says_gave': return [to(b.borrower_id, `${b.owner} says that you have "${b.type}"`, 'Is this correct? Without an answer, the loan starts.')];
+    case 'out': return event.note ? both(`The loan of "${b.type}" has started`, `It comes back by ${time(b.ends)}.`) : [];
     case 'disputed': return both('A problem was reported', `An admin will look at "${b.type}".`);
     case 'lost': return both('Problem settled', `"${b.type}" was marked as lost.`);
     default: return [];
@@ -119,7 +139,7 @@ async function alertsForBooking(pool, event) {
 async function alertsForPlan(pool, event) {
   const { rows: moves } = await pool.query(
     `SELECT m.*, p.status, p.answer_by, p.booking_id AS target_id, b.borrower_id, lower(b.during) AS starts, upper(b.during) AS ends,
-            i.owner_id, i.club, i.note AS item_note, b.note, b.place, ${ITEM_NAME} AS type, o.name AS owner, k.name AS borrower
+            i.owner_id, i.note AS item_note, b.note, b.place, ${ITEM_NAME} AS type, o.name AS owner, k.name AS borrower
      FROM plans p JOIN plan_moves m ON m.plan_id = p.id JOIN bookings b ON b.id = m.booking_id JOIN items i ON i.id = m.to_item_id
      JOIN item_types t ON t.id = i.type_id JOIN users o ON o.id = i.owner_id JOIN users k ON k.id = b.borrower_id
      WHERE p.id = $1 ORDER BY m.booking_id`, [event.plan_id]);
@@ -135,7 +155,7 @@ async function alertsForPlan(pool, event) {
     if (event.what === 'plan_asked') return m.status === 'asking' ? asks : [];
     return [
       to(m.borrower_id, 'Nothing changes for now', `The other "${m.type}" did not work out.`, { silent: true }),
-      ...(m.club ? [] : [to(m.owner_id, 'Not needed any more', `You can ignore the question about your "${m.type}".`, { silent: true })]),
+      to(m.owner_id, 'Not needed any more', `You can ignore the question about your "${m.type}".`, { silent: true }),
     ].filter((a) => a.userId !== event.actor_id);
   });
 }
@@ -144,7 +164,7 @@ export async function alertsFor(pool, event) {
   if (event.plan_id) return alertsForPlan(pool, event);
   const alerts = [];
   if (event.booking_id) alerts.push(...await alertsForBooking(pool, event));
-  if (event.ask_id && (!event.booking_id || event.what === 'accepted')) alerts.push(...await alertsForAsk(pool, event));
+  if (event.ask_id && (!event.booking_id || ['accepted', 'offer_taken'].includes(event.what))) alerts.push(...await alertsForAsk(pool, event));
   return alerts;
 }
 

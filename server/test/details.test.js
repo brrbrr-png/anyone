@@ -9,7 +9,7 @@ import { upgradeSchema } from '../src/db.js';
 import { home } from '../src/home.js';
 import { addItem, changeItem } from '../src/items.js';
 import { tick } from '../src/worker.js';
-import { ageBooking, code, makeBlock, pingsOf, row, soon, startDatabase } from './helpers.js';
+import { ageBooking, code, makeBlock, missPickup, pingsOf, row, soon, startDatabase } from './helpers.js';
 
 const SECRET = 'test-secret-test-secret';
 let pool, stop;
@@ -108,8 +108,7 @@ test('after a missed pickup the app asks the others, but only once', async () =>
   const { id: askId } = await createAsk(pool, b.asha.id, { typeId: b.type.id, minutes: 60 });
   const miss = async (helper) => {
     const { bookingId } = await acceptAsk(pool, { askId, userId: helper.id });
-    await ageBooking(pool, bookingId, 11);
-    await tick(pool);
+    await missPickup(pool, bookingId);
     assert.equal((await row(pool, 'bookings', bookingId)).status, 'released');
   };
   await miss(b.owners[0]);
@@ -163,8 +162,8 @@ test('after a lost item the borrower must wait for an admin', async () => {
   assert.equal((await again()).status, 'open');
 });
 
-test('someone who was asked can report the request without learning who wrote it', async () => {
-  const b = await makeBlock(pool), stranger = await b.addUser('stranger');
+test('people on the campus can report a request without learning who wrote it, people from outside cannot', async () => {
+  const b = await makeBlock(pool), { asha: stranger } = await makeBlock(pool);
   const { id: askId } = await createAsk(pool, b.asha.id, { typeId: b.type.id, minutes: 60, note: 'rude words' });
   assert.equal(await reportAsk(pool, { askId, reporterId: b.owners[0].id, reason: 'Rude' }), undefined);
   await assert.rejects(reportAsk(pool, { askId, reporterId: stranger.id, reason: 'Rude' }), code('NOT_ASKED'));
@@ -177,4 +176,42 @@ test('an older database gets the new columns, and running the upgrade again does
   await upgradeSchema(pool);
   await upgradeSchema(pool);
   assert.equal((await createAsk(pool, b.asha.id, { typeId: b.type.id, minutes: 60, note: 'Hello' })).status, 'open');
+});
+
+test('an item that people keep: no time in the alert, and nothing to return', async () => {
+  const b = await makeBlock(pool), owner = b.owners[0];
+  await pool.query('UPDATE item_types SET consumable = true WHERE id = $1', [b.type.id]);
+  const { id: askId } = await createAsk(pool, b.asha.id, { typeId: b.type.id, minutes: 120 });
+  assert.equal((await lastAlerts('ask_id', askId, 'round'))[0].body, 'Now.');
+  assert.equal((await see(owner)).incoming[0].consumable, true);
+  assert.equal((await see(b.asha)).ask.consumable, true);
+
+  const { bookingId } = await acceptAsk(pool, { askId, userId: owner.id });
+  await handOver(pool, SECRET, { bookingId, userId: owner.id, code: codeFor(SECRET, bookingId) });
+  const { borrowing, past: [mine] } = await see(b.asha);
+  assert.deepEqual([borrowing.length, mine.status, mine.keep], [0, 'returned', true]);
+  await createAsk(pool, b.asha.id, { typeId: b.type.id, minutes: 120 }); // they can ask again at once
+});
+
+test('the owner chooses that people can keep an item: it leaves their list, and nothing comes back', async () => {
+  const b = await makeBlock(pool), owner = b.owners[0];
+  const old = await addItem(pool, owner.id, { typeId: b.type.id, bookable: true, giveaway: true });
+  assert.deepEqual([(await row(pool, 'items', old.id)).bookable, (await row(pool, 'items', old.id)).giveaway], [false, true]);
+
+  const { id: askId } = await createAsk(pool, b.asha.id, { typeId: b.type.id, minutes: 60 });
+  assert.equal((await see(owner)).incoming[0].keep, true, 'they know it before they say yes');
+  const { bookingId } = await acceptAsk(pool, { askId, userId: owner.id });
+  assert.equal((await row(pool, 'bookings', bookingId)).item_id, old.id, 'the one to give away goes first');
+  assert.match((await lastAlerts('booking_id', bookingId, 'accepted'))[0].body, /You can keep it/);
+  await assert.rejects(changeItem(pool, owner.id, { itemId: old.id, giveaway: false }), code('ITEM_BUSY'));
+
+  await handOver(pool, SECRET, { bookingId, userId: owner.id, code: codeFor(SECRET, bookingId) });
+  assert.deepEqual([(await row(pool, 'bookings', bookingId)).status, (await row(pool, 'items', old.id)).active], ['returned', false]);
+
+  // The other one is a normal loan.
+  const { id: second } = await createAsk(pool, b.asha.id, { typeId: b.type.id, minutes: 60 });
+  assert.equal((await see(owner)).incoming[0].keep, false);
+  const { bookingId: loan } = await acceptAsk(pool, { askId: second, userId: owner.id });
+  await handOver(pool, SECRET, { bookingId: loan, userId: owner.id, code: codeFor(SECRET, loan) });
+  assert.equal((await row(pool, 'bookings', loan)).status, 'out');
 });

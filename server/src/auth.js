@@ -35,7 +35,7 @@ export async function sendCode(pool, { secret, domains, sendEmail }, { email }) 
 
 // Returns { token } when signed in, { wrongCode, triesLeft } for a wrong code, or { newAccount, blocks }
 // when the code is right but we still need a name and a campus (a "block").
-export function signIn(pool, { secret, domains, adminEmails = [] }, { email, code, name, room = '', place = '', blockId }) {
+export function signIn(pool, { secret, domains, adminEmails = [] }, { email, code, name, room = '', spots = [], blockId, areaId = null }) {
   const address = cleanEmail(email, domains);
   return transaction(pool, async (db) => {
     const { rows: [login] } = await db.query(
@@ -50,11 +50,13 @@ export function signIn(pool, { secret, domains, adminEmails = [] }, { email, cod
 
     let { rows: [user] } = await db.query('SELECT id FROM users WHERE email = $1', [address]);
     if (!user) {
-      const { rows: blocks } = await db.query('SELECT id, name FROM blocks WHERE NOT demo ORDER BY name');
+      const { rows: blocks } = await db.query(`SELECT b.id, b.name, COALESCE((SELECT json_agg(json_build_object('id', a.id, 'name', a.name) ORDER BY length(a.name), a.name)
+         FROM areas a WHERE a.block_id = b.id), '[]') AS areas FROM blocks b WHERE NOT b.demo ORDER BY b.name`);
       if (!name || !blocks.some((b) => b.id === blockId)) return { newAccount: true, blocks };
       ({ rows: [user] } = await db.query(
-        'INSERT INTO users (block_id, email, name, room, place, role) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
-        [blockId, address, name, room, place, adminEmails.includes(address) ? 'admin' : 'student']));
+        `INSERT INTO users (block_id, email, name, room, spots, role, area_id)
+         VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM areas WHERE id = $7 AND block_id = $1)) RETURNING id`,
+        [blockId, address, name, room, spots, adminEmails.includes(address) ? 'admin' : 'student', areaId]));
     }
     await db.query('DELETE FROM login_codes WHERE email = $1', [address]); // each code works once
     return { token: await createSession(db, user.id, 30) };
