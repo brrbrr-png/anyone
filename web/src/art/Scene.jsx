@@ -1,8 +1,8 @@
 // Puts the drawings on the page. The drawings are our own SVG text, so they can go in without React.
 import gsap from 'gsap';
 import { useLayoutEffect, useRef } from 'react';
+import { LIVE } from './bag.js';
 import { DRAW, INK } from './drawings.js';
-import { LIVE } from './mascot.js';
 import { iconArt } from './route.js';
 
 // "html" is the picture, and "play" starts its animation. "play" can return a function that stops it.
@@ -18,7 +18,7 @@ export function Scene({ scene, html, play, className = '' }) {
     return () => {
       stop?.();
       context.revert();
-      for (const mascot of mine) { gsap.killTweensOf(mascot.s); LIVE.splice(LIVE.indexOf(mascot), 1); }
+      for (const bag of mine) { gsap.killTweensOf(bag.s); LIVE.splice(LIVE.indexOf(bag), 1); }
     };
   }, [scene]); // eslint-disable-line react-hooks/exhaustive-deps
   return <div ref={box} className={`scene ${className}`} />;
