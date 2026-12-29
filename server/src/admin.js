@@ -54,7 +54,9 @@ export const adminWork = async (db, blockId) => (await db.query(
 export async function adminOverview(pool, adminId) {
   await checkAdmin(pool, adminId);
   const { rows: reports } = await pool.query(
-    `SELECT r.id, r.reason, r.created_at, r.reported_id, u.name AS reported, w.name AS reporter, u.blocked, $1 IN (r.reporter_id, r.reported_id) AS mine -- then another admin decides
+    `SELECT r.id, r.created_at, r.reported_id, u.name AS reported, u.blocked, $1 IN (r.reporter_id, r.reported_id) AS mine, -- then another admin decides
+            -- an admin does not learn who reported them. The words could also show it
+            r.reported_id = $1 AS "aboutMe", CASE WHEN r.reported_id <> $1 THEN w.name END AS reporter, CASE WHEN r.reported_id <> $1 THEN r.reason END AS reason
      FROM reports r JOIN users u ON u.id = r.reported_id JOIN users w ON w.id = r.reporter_id
      WHERE r.status = 'open' AND u.block_id = (SELECT block_id FROM users WHERE id = $1) ORDER BY r.id`, [adminId]);
   const { rows: bookings } = await pool.query(

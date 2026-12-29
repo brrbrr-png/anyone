@@ -84,6 +84,9 @@ test('an admin cannot decide a loan, a report or a block of their own. Another a
 
   const mine = await adminOverview(pool, admin.id), theirs = await adminOverview(pool, second.id);
   assert.deepEqual([mine.bookings[0].mine, mine.reports[0].mine, theirs.bookings[0].mine, theirs.reports[0].mine], [true, true, false, false]);
+  // They see that there is a report about them, but not from whom. The other admin sees everything.
+  assert.deepEqual([mine.reports[0].aboutMe, mine.reports[0].reporter, mine.reports[0].reason], [true, null, null]);
+  assert.deepEqual([theirs.reports[0].aboutMe, theirs.reports[0].reporter, theirs.reports[0].reason], [false, owner.name, 'Kept it']);
   const settle = (adminId) => settleBooking(pool, { bookingId, adminId, outcome: 'lost', note: 'Gone' });
   await assert.rejects(settle(admin.id), code('OWN_CASE'));
   await assert.rejects(dismissReport(pool, { reportId, adminId: admin.id }), code('OWN_CASE'));

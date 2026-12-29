@@ -22,7 +22,7 @@ export function Admin() {
         <section className="stack"><h2>Reports</h2>
           {!data.reports.length && <p className="empty">No open reports.</p>}
           {data.reports.map((r) => (
-            <article className="card" key={r.id}><p><b>{r.reported}</b>, reported by {r.reporter}</p><p className="quote">{r.reason}</p>
+            <article className="card" key={r.id}>{r.aboutMe ? <p><b>Someone reported you</b></p> : <><p><b>{r.reported}</b>, reported by {r.reporter}</p><p className="quote">{r.reason}</p></>}
               {r.mine ? <p className="empty">This is about you, so another admin must decide it.</p> : <div className="two"><Go plain disabled={busy} onClick={() => does(`/reports/${r.id}/dismiss`)}>Close report</Go>
                 <SureButton disabled={busy} sure={`Yes, block ${r.reported}`} onSure={() => does(`/people/${r.reported_id}/block`)}>Block {r.reported}</SureButton></div>}</article>))}
         </section>
