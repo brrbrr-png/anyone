@@ -2,8 +2,7 @@
 
 This file describes the app **as it is now**: each feature, each rule, each special case, and the reason for each decision.
 
-- Last update: 29 December 2026. All 232 server tests pass. An independent review of all rules is done, and the most important problems are fixed. The other problems are **not solved yet**: see parts 2 and 3 of `TODO.md`.
-- What comes next is in `TODO.md`. When a part is finished, it moves from there to this file.
+- Last update: 29 December 2026. All 232 server tests pass. An independent review of all rules is done, and the most important problems are fixed. The other problems are **not solved yet**: see "Limits" in `README.md`.
 - The short version, with the setup, is `README.md`. The document for the judges is `docs/project-document.pdf`, and its source is the HTML file next to it.
 
 **Contents:** 1 The idea · 2 Words · 3 Sign-in · 4 My items · 5 Ask for an item now · 6 Nobody says yes · 7 Open requests · 8 Ask for later · 9 Meet each other · 10 Handover · 11 Return · 12 Late items and the planner · 13 Alerts · 14 Privacy · 15 Reports and admins · 16 Demo · 17 Screens and design · 18 How it is built · 19 All numbers · 20 Ideas that we rejected · 21 Known limits
