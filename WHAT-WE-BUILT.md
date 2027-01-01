@@ -442,6 +442,8 @@ There are two ways to learn about something: an alert on the phone (also when th
 **Timers.** Each time limit is in the database. A worker looks each second for things that are due. A restart loses nothing.
 **Always awake.** On Render, the server visits its own address every 10 minutes. **Why:** Render stops a free site after 15 minutes without a visit. Then our timers and alerts would stop too.
 
+**A check from outside.** UptimeRobot (free plan) visits `/api/health` every 5 minutes. This address also asks the database, so it fails if the server or the database stops. Then UptimeRobot sends an email to the owner of the monitor. **Why:** a stopped server cannot visit itself or tell us. A visit from outside can also start a sleeping site again. **Limit:** a problem can last about 5 minutes before the next check finds it.
+
 **More servers.** They can share one database. If one stops, another continues. We tested this with two servers on one computer.
 
 **An old database** gets the new columns when the server starts.
