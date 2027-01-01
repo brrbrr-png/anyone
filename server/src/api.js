@@ -11,7 +11,7 @@ import { createDemo, makeDemoLate, prepareLateDemo, skipDemoTime } from './demo.
 import { home } from './home.js';
 import { addItem, bookableItems, changeItem, itemTypes, myItems, mySuggestions, removeItem, suggestType } from './items.js';
 import { answerPlan } from './plans.js';
-import { fail, GENDERS, MAX_SPOTS, RuleError } from './rules.js';
+import { CODES_A_DAY, CODES_AN_HOUR, fail, GENDERS, MAX_SPOTS, RuleError } from './rules.js';
 
 // ---------- Checking what was sent ----------
 
@@ -51,25 +51,29 @@ function awayDate(value) {
 const STATUS = { NOT_SIGNED_IN: 401, NOT_YOURS: 403, NOT_ASKED: 403, ADMIN_ONLY: 403, OWN_CASE: 403, DEMO_ONLY: 403, BLOCKED: 403, NOT_FOUND: 404, SLOW_DOWN: 429, TOO_SOON: 429 };
 const statusOf = (code) => STATUS[code] ?? (code.startsWith('BAD_') ? 400 : 409);
 
-// Limits how often one address can do something in an hour. The limits are generous, because everyone
-// on the same Wi-Fi shares one address. Kept in memory, because losing it in a restart does no harm.
-function limitPerHour(max) {
+// Limits how often one address can do something. The limits are generous, because everyone
+// on the same Wi-Fi shares one address. Kept in memory, so a restart starts the count again.
+function limitVisits(max, hours, comeBack) {
   const visits = new Map();
-  setInterval(() => visits.clear(), 3_600_000).unref();
+  setInterval(() => visits.clear(), hours * 3_600_000).unref();
   return (req, res, next) => {
     const count = (visits.get(req.ip) ?? 0) + 1;
     visits.set(req.ip, count);
-    if (count > max) fail('SLOW_DOWN', 'Too many tries. Please come back in an hour.');
+    if (count > max) fail('SLOW_DOWN', `Too many tries. Please come back ${comeBack}.`);
     next();
   };
 }
+const limitPerHour = (max) => limitVisits(max, 1, 'in an hour');
+const limitPerDay = (max) => limitVisits(max, 24, 'tomorrow');
 
 // ---------- Routes ----------
 
 export function createApi(pool, settings) {
   const { secret, sendPush, vapidPublicKey, websiteFolder } = settings;
   const app = express();
-  app.set('trust proxy', 1); // one proxy (the one that adds HTTPS) stands in front of us
+  // Render puts three proxies in front of us. With a smaller number, req.ip is the address of a proxy, and
+  // then all visitors share one limit. With a bigger number, a visitor can invent an address.
+  app.set('trust proxy', 3);
   app.disable('x-powered-by');
   app.use((req, res, next) => {
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
@@ -82,7 +86,8 @@ export function createApi(pool, settings) {
   api.use((req, res, next) => { res.set('Cache-Control', 'no-store'); req.body ??= {}; next(); });
 
   api.get('/health', async (req, res) => { await pool.query('SELECT 1'); res.json({ ok: true }); });
-  api.post('/login/code', limitPerHour(300), async (req, res) => { await sendCode(pool, settings, req.body); res.json({ sent: true }); });
+  // The hour comes first, so a try that it refuses does not use up the day.
+  api.post('/login/code', limitPerHour(CODES_AN_HOUR), limitPerDay(CODES_A_DAY), async (req, res) => { await sendCode(pool, settings, req.body); res.json({ sent: true }); });
   api.post('/login', limitPerHour(600), async (req, res) => {
     const { email, code, password, name, room, blockId, areaId } = req.body;
     res.json(await signIn(pool, settings, { email, code: text(code, 'code', 6), password, name: optional(name, 'name', 40), gender: req.body.gender == null ? undefined : gender(req.body.gender),
