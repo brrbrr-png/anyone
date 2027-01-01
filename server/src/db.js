@@ -1,7 +1,16 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import pg from 'pg';
 
-export const createPool = (connectionString, options = {}) => new pg.Pool({ connectionString, ...options });
+// The database can drop a connection at any time, for example when the host restarts it. Node stops the whole server
+// when nobody listens for that error, so we listen here: on waiting connections (the pool) and on busy ones (each client).
+// Nothing else is needed. The query that was running fails, and the pool opens a new connection for the next one.
+export function createPool(connectionString, options = {}) {
+  const pool = new pg.Pool({ connectionString, ...options });
+  const lost = (error) => console.error('Lost a database connection:', error.message);
+  pool.on('error', lost);
+  pool.on('connect', (client) => client.on('error', lost));
+  return pool;
+}
 
 // Creates the tables. schema.sql comes first, because the other files build on it.
 export async function applySchema(pool) {
