@@ -120,6 +120,22 @@ export function allowPerson(pool, { userId, adminId }) {
   });
 }
 
+// For someone who chose the wrong gender by mistake. Nobody can change their own, not even an admin.
+// A hostel for the other gender no longer fits, so then they choose a new one.
+export function correctGender(pool, { adminId, email, gender }) {
+  return transaction(pool, async (db) => {
+    await checkAdmin(db, adminId);
+    const { rows: [person] } = await db.query(
+      `SELECT id, name FROM users WHERE email = $2 AND block_id = (SELECT block_id FROM users WHERE id = $1) FOR UPDATE`, [adminId, email.toLowerCase()]);
+    if (!person) fail('NOT_FOUND', 'Nobody on your campus uses this email.');
+    checkNotOwnCase(adminId, person.id);
+    await db.query(
+      `UPDATE users SET gender = $2, discreet_helper = discreet_helper AND $2 = 'female',
+         area_id = (SELECT id FROM areas WHERE id = users.area_id AND (gender IS NULL OR gender = $2)) WHERE id = $1`, [person.id, gender]);
+    return { name: person.name };
+  });
+}
+
 // Blocking someone also ends whatever they had going, so nobody is left waiting for them.
 // Items that are already out stay on record until they come back.
 export function blockPerson(pool, { userId, adminId }) {

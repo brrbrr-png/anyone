@@ -124,7 +124,7 @@ test('a new student sees each hostel with who it is for, and cannot join one for
   assert.equal(await lives('jay@college.edu'), 'Block 5');
 });
 
-test('over the web: people see and choose only their hostels, also after a gender change', async () => {
+test('over the web: people see and choose only their hostels, and cannot switch their gender', async () => {
   const { token } = await join('kiran', 'female', { areaId: await hostel('Block 12') });
   const me = async () => call(token, 'GET', '/home');
   assert.equal((await me()).areas.length, 10);
@@ -133,10 +133,34 @@ test('over the web: people see and choose only their hostels, also after a gende
   assert.equal((await call(token, 'POST', '/asks', { typeId: 1, minutes: 60, areaId: await hostel('Block 6') })).status, 400);
   assert.equal((await call(token, 'PATCH', '/me', { quiet: true })).ok, true);
   assert.equal((await me()).me.areaId, await hostel('Block 12'), 'other changes leave it alone');
-  await call(token, 'PATCH', '/me', { gender: 'male' });
-  assert.equal((await me()).me.areaId, null);
-  assert.equal((await me()).areas.length, 13);
-  assert.equal((await call(token, 'PATCH', '/me', { areaId: await hostel('Block 6') })).ok, true);
+  assert.equal((await call(token, 'PATCH', '/me', { gender: 'male' })).error, 'GENDER_SET');
+  assert.equal((await call(token, 'PATCH', '/me', { gender: 'female' })).ok, true, 'the same answer again is fine');
+  assert.equal((await me()).me.gender, 'female');
+  assert.equal((await me()).areas.length, 10);
+});
+
+test('an account without a gender answers once', async () => {
+  const { token } = await join('sam', 'male');
+  await pool.query(`UPDATE users SET gender = NULL, area_id = $1 WHERE email = 'sam@college.edu'`, [await hostel('Block 12')]);
+  // Two different answers at the same moment: one of them counts, and the hostel fits it.
+  await Promise.all(['male', 'female'].map((gender) => call(token, 'PATCH', '/me', { gender })));
+  const { me } = await call(token, 'GET', '/home');
+  assert.equal(me.areaId, me.gender === 'female' ? await hostel('Block 12') : null);
+  assert.equal((await call(token, 'PATCH', '/me', { gender: me.gender === 'male' ? 'female' : 'male' })).error, 'GENDER_SET');
+});
+
+test('only an admin of the same campus can correct a gender, and never their own', async () => {
+  const student = await join('noor', 'female', { areaId: await hostel('Block 12') }), admin = await join('head', 'female');
+  const correct = (token, email) => call(token, 'POST', '/admin/gender', { email, gender: 'male' });
+  await pool.query(`UPDATE users SET discreet_helper = true WHERE email = 'noor@college.edu'`);
+  assert.equal((await correct(admin.token, 'noor@college.edu')).error, 'ADMIN_ONLY');
+  await pool.query(`UPDATE users SET role = 'admin' WHERE email = 'head@college.edu'`);
+  assert.equal((await correct(admin.token, 'head@college.edu')).error, 'OWN_CASE');
+  const { admin: stranger } = await makeBlock(pool);
+  assert.equal((await correct(admin.token, stranger.email)).error, 'NOT_FOUND');
+  assert.equal((await correct(admin.token, 'Noor@college.edu')).name, 'noor');
+  const { me, areas } = await call(student.token, 'GET', '/home');
+  assert.deepEqual([me.gender, me.areaId, me.discreetHelper, areas.length], ['male', null, false, 13]);
 });
 
 test('the list is added once: an admin sees all of it, and what they change stays after a restart', async () => {

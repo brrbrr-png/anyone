@@ -1,7 +1,7 @@
 // For admins: reports, people who are stopped, and every open loan with its full story.
 import { useCallback, useEffect, useState } from 'react';
 import { useAction, useData } from '../data.jsx';
-import { GROUPS } from '../catalog.js';
+import { GENDERS, GROUPS } from '../catalog.js';
 import { lower, span, time } from '../format.js';
 import { Field, Go, Page, Problem, Row, SureButton } from '../ui.jsx';
 
@@ -35,6 +35,8 @@ export function Admin() {
           {!data.bookings.length && <p className="empty">Nothing is on loan.</p>}
           {data.bookings.map((b) => <Loan key={b.id} b={b} busy={busy} does={does} />)}
         </section>
+        <section className="stack"><h2>Wrong gender</h2><p className="empty">For a student who chose the wrong one. Ask them first. Nobody can change their own.</p>
+          <CorrectGender send={send} /></section>
         <section className="stack"><h2>Hostels</h2><p className="empty">People choose where they live, and can ask only in one hostel.</p>
           <Area key={data.areas.length} busy={busy} save={(name, gender) => areas('POST', '', name, gender)} />
           {data.areas.length > 0 && <details><summary>All {data.areas.length} hostels</summary><div className="stack">{data.areas.map((a) => <Area key={`${a.id}-${a.name}`} area={a} busy={busy} save={(name) => areas('PATCH', `/${a.id}`, name)} remove={() => areas('DELETE', `/${a.id}`)} />)}</div></details>}</section>
@@ -74,6 +76,23 @@ function Suggestion({ s, answer, busy }) {
       <Field label="Name" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
       <Field label="Group">{(about) => <select {...about} value={group} onChange={(e) => setGroup(e.target.value)}>{Object.entries(GROUPS).map(([id, g]) => <option key={id} value={id}>{g.name}</option>)}</select>}</Field>
       <div className="two"><Go disabled={busy || !name.trim()} onClick={() => answer({ add: true, name, group })}>Add it</Go><Go plain disabled={busy} onClick={() => answer({ add: false })}>Don’t add it</Go></div></article>
+  );
+}
+
+function CorrectGender({ send }) {
+  const { run, busy, problem } = useAction(), [email, setEmail] = useState(''), [gender, setGender] = useState('female'), [news, setNews] = useState('');
+  const save = (event) => {
+    event.preventDefault();
+    setNews('');
+    run(async () => { const { name } = await send('POST', '/admin/gender', { email: email.trim(), gender }); setNews(`Saved for ${name}.`); setEmail(''); });
+  };
+  return (
+    <form className="card" onSubmit={save}>
+      <Field label="Their college email" type="email" required maxLength={100} autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <Field label="Correct gender">{(about) => <select {...about} value={gender} onChange={(e) => setGender(e.target.value)}>{GENDERS.map(([key, words]) => <option key={key} value={key}>{words}</option>)}</select>}</Field>
+      <Problem error={problem} />{news && <p className="empty" role="status">{news}</p>}
+      <button className="plain" disabled={busy}>Save</button>
+    </form>
   );
 }
 

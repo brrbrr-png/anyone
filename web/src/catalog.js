@@ -33,7 +33,7 @@ export function fullName({ item, model }) {
 }
 
 export const GENDERS = [['female', 'Female'], ['male', 'Male']];
-export const GENDER_WHY = 'We use this only for clothes, private items and hostels. Other students don’t see it.';
+export const GENDER_WHY = 'We use this only for clothes, private items and hostels. Other students don’t see it. Only an admin can change it later.';
 
 // An example for the description. Most items use the one of their group.
 const HINTS = { 'Formal shoes': 'For example: size 8', Tie: 'For example: a dark one', 'Sanitary pad': 'For example: two, if possible' };

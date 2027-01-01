@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import express from 'express';
-import { adminOverview, adminRelease, allowPerson, answerSuggestion, blockPerson, dismissReport, reportAsk, reportPerson, saveArea } from './admin.js';
+import { adminOverview, adminRelease, allowPerson, answerSuggestion, blockPerson, correctGender, dismissReport, reportAsk, reportPerson, saveArea } from './admin.js';
 import { removeSubscription, saveSubscription, sendAlert } from './alerts.js';
 import { acceptAsk, answerOffer, cancelAsk, createAsk, declineAsk, keepAsk, openRequests, seeAsk, widenAsk } from './asks.js';
 import { sendCode, signIn, signInWithPassword, signOut, userFromToken } from './auth.js';
@@ -118,9 +118,12 @@ export function createApi(pool, settings) {
   api.patch('/me', act(async (req, userId) => {
     const { quiet = req.user.quiet, discreetHelper = req.user.discreet_helper, awayUntil, areaId } = req.body;
     const newGender = req.body.gender === undefined ? req.user.gender : gender(req.body.gender);
+    // People answer this once. Otherwise anyone could switch, and see the private items and hostels of the others.
+    if (req.user.gender && newGender !== req.user.gender) fail('GENDER_SET', 'Only an admin can change this. Please ask one.');
     const livesIn = areaId === undefined ? req.user.area_id : await area({ ...req.user, gender: newGender }, areaId);
-    // Someone who corrects their gender can't stay in a hostel for the other one.
-    await pool.query('UPDATE users SET quiet = $2, discreet_helper = $3, away_until = $4, spots = $5, area_id = (SELECT id FROM areas WHERE id = $6 AND (gender IS NULL OR gender = $7)), gender = $7 WHERE id = $1',
+    // An older account gets the question later, so it may already have a hostel for the other gender.
+    await pool.query(`UPDATE users SET quiet = $2, discreet_helper = $3, away_until = $4, spots = $5, gender = COALESCE(gender, $7),
+        area_id = (SELECT id FROM areas WHERE id = $6 AND (gender IS NULL OR gender = COALESCE(users.gender, $7))) WHERE id = $1`,
       [userId, yesNo(quiet, 'quiet'), yesNo(discreetHelper, 'discreetHelper'), awayUntil === undefined ? req.user.away_until : awayDate(awayUntil),
         spots(req.body.spots ?? req.user.spots), livesIn, newGender]);
   }));
@@ -203,6 +206,7 @@ export function createApi(pool, settings) {
   api.post('/admin/reports/:id/dismiss', act((req, adminId) => dismissReport(pool, { reportId: id(req), adminId })));
   api.post('/admin/people/:id/block', act((req, adminId) => blockPerson(pool, { userId: id(req), adminId })));
   api.post('/admin/people/:id/allow', act((req, adminId) => allowPerson(pool, { userId: id(req), adminId })));
+  api.post('/admin/gender', act((req, adminId) => correctGender(pool, { adminId, email: text(req.body.email, 'email', 100), gender: gender(req.body.gender) })));
   api.post('/admin/bookings/:id/release', act((req, adminId) => adminRelease(pool, { bookingId: id(req), adminId, note: text(req.body.note, 'note', 300) })));
   api.post('/admin/bookings/:id/settle', act((req, adminId) => settleBooking(pool, { bookingId: id(req), adminId, outcome: req.body.outcome, note: text(req.body.note, 'note', 300) })));
 
