@@ -10,7 +10,11 @@ const tell = () => listeners.forEach((listener) => listener());
 addEventListener('popstate', tell);
 
 const read = () => location.pathname.slice(BASE.length) || '/';
-export const usePath = () => useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, read);
+export const usePath = () =>
+  useSyncExternalStore((listener) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }, read);
 
 export function go(path, { replace = false } = {}) {
   if (path === read()) return;

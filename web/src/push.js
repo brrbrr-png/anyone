@@ -5,7 +5,9 @@ const supported = !PHONE && 'serviceWorker' in navigator && 'PushManager' in win
 const isApple = /iPhone|iPad/.test(navigator.userAgent);
 const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 
-export function startWorker() { if (!PHONE && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {}); }
+export function startWorker() {
+  if (!PHONE && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
 
 const current = async () => (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
 const keyBytes = (key) => Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
@@ -25,7 +27,11 @@ export async function turnOn(send) {
   const worker = await navigator.serviceWorker.ready;
   // A phone that has an address for an old key must ask for a new one.
   await (await current())?.unsubscribe();
-  await send('POST', '/push', (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) })).toJSON());
+  await send(
+    'POST',
+    '/push',
+    (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) })).toJSON(),
+  );
   return 'on';
 }
 

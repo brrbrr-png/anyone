@@ -12,12 +12,40 @@ export const GROUPS = {
 };
 
 const PICTURES = {
-  'Scientific calculator': 'calc', Drafter: 'drafter', Textbook: 'book', Stapler: 'stapler', 'Drawing board': 'drawboard',
-  'Laptop charger': 'charger', 'Type-C charger': 'typec', Headphones: 'phones', Multimeter: 'meter', 'Extension board': 'board', 'HDMI cable': 'hdmi', Projector: 'projector',
-  'Lab coat': 'coat', Blazer: 'blazer', 'Formal shirt': 'formal', Kurta: 'kurta', Saree: 'saree', 'Formal shoes': 'shoes', Tie: 'tie', Raincoat: 'raincoat',
-  'Cricket bat': 'bat', Football: 'football', 'Badminton racket': 'racket', 'Skipping rope': 'rope',
-  Umbrella: 'brolly', Iron: 'iron', Steamer: 'steamer', 'Weighing scale': 'scale', 'Table lamp': 'lamp', Bucket: 'bucket', 'Screwdriver set': 'screws',
-  'Hot water bag': 'hotbag', Thermometer: 'thermo', 'Sanitary pad': 'pad',
+  'Scientific calculator': 'calc',
+  Drafter: 'drafter',
+  Textbook: 'book',
+  Stapler: 'stapler',
+  'Drawing board': 'drawboard',
+  'Laptop charger': 'charger',
+  'Type-C charger': 'typec',
+  Headphones: 'phones',
+  Multimeter: 'meter',
+  'Extension board': 'board',
+  'HDMI cable': 'hdmi',
+  Projector: 'projector',
+  'Lab coat': 'coat',
+  Blazer: 'blazer',
+  'Formal shirt': 'formal',
+  Kurta: 'kurta',
+  Saree: 'saree',
+  'Formal shoes': 'shoes',
+  Tie: 'tie',
+  Raincoat: 'raincoat',
+  'Cricket bat': 'bat',
+  Football: 'football',
+  'Badminton racket': 'racket',
+  'Skipping rope': 'rope',
+  Umbrella: 'brolly',
+  Iron: 'iron',
+  Steamer: 'steamer',
+  'Weighing scale': 'scale',
+  'Table lamp': 'lamp',
+  Bucket: 'bucket',
+  'Screwdriver set': 'screws',
+  'Hot water bag': 'hotbag',
+  Thermometer: 'thermo',
+  'Sanitary pad': 'pad',
 };
 // An item without its own drawing shows a plain box.
 export const pictureOf = (item) => PICTURES[item] ?? 'parcel';
@@ -32,15 +60,32 @@ export function fullName({ item, model }) {
   return item === 'Scientific calculator' ? model : `${item}, ${model}`;
 }
 
-export const GENDERS = [['female', 'Female'], ['male', 'Male']];
-export const GENDER_WHY = 'We use this only for clothes, private items and hostels. Other students don’t see it. Only an admin can change it later.';
+export const GENDERS = [
+  ['female', 'Female'],
+  ['male', 'Male'],
+];
+export const GENDER_WHY =
+  'We use this only for clothes, private items and hostels. Other students don’t see it. Only an admin can change it later.';
 
 // An example for the description. Most items use the one of their group.
-const HINTS = { 'Formal shoes': 'For example: size 8', Tie: 'For example: a dark one', 'Sanitary pad': 'For example: two, if possible' };
+const HINTS = {
+  'Formal shoes': 'For example: size 8',
+  Tie: 'For example: a dark one',
+  'Sanitary pad': 'For example: two, if possible',
+};
 export const hintFor = (type) => HINTS[type.name] ?? GROUPS[type.group]?.hint;
 
 // What we ask a new student about. Clothes are not here, because each one also needs a colour.
-export const FIRST_ITEMS = ['Iron', 'Umbrella', 'Scientific calculator', 'Laptop charger', 'Extension board', 'HDMI cable', 'Screwdriver set', 'Lab coat'];
+export const FIRST_ITEMS = [
+  'Iron',
+  'Umbrella',
+  'Scientific calculator',
+  'Laptop charger',
+  'Extension board',
+  'HDMI cable',
+  'Screwdriver set',
+  'Lab coat',
+];
 
 export const POPULAR = ['Scientific calculator', 'Laptop charger', 'Lab coat', 'Umbrella'];
 
@@ -55,7 +100,7 @@ export const PLACES = {
   plaza: { name: 'Student Plaza', spot: 'In the middle', x: 180, y: 178 },
 };
 export const ELSEWHERE = 'other'; // a place that is not on the map, in the person's own words
-export const MAX_SPOTS = 3;       // the same as on the server
+export const MAX_SPOTS = 3; // the same as on the server
 export const placeId = (name) => Object.keys(PLACES).find((key) => PLACES[key].name === name.trim());
 export const firstPlace = (id = 'library') => ({ id, spot: PLACES[id]?.spot ?? '' });
 
@@ -63,6 +108,7 @@ export const firstPlace = (id = 'library') => ({ id, spot: PLACES[id]?.spot ?? '
 export const placeText = ({ id, spot }) => [PLACES[id]?.name, spot.trim()].filter(Boolean).join(', ').slice(0, 60);
 export function readPlace(text) {
   if (!text) return firstPlace();
-  const [name, ...rest] = text.split(','), id = placeId(name);
+  const [name, ...rest] = text.split(','),
+    id = placeId(name);
   return id ? { id, spot: rest.join(',').trim() } : { id: ELSEWHERE, spot: text };
 }
