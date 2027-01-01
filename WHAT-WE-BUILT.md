@@ -455,6 +455,8 @@ There are two ways to learn about something: an alert on the phone (also when th
 
 **Host:** the server must always run, because of the timers and live connections. So Vercel is not suitable. Railway or a paid Render plan is.
 
+**Tests.** The server tests use a real PostgreSQL. The website has 33 tests: words and dates, calls to the server, sign-in, and the main screens, with a pretend server. GitHub runs all tests after each push. **Why:** a mistake shows before it is on the live site. **Limit:** the website tests run without a real browser, so they do not check the look or the animations.
+
 **What breaks first with 10 times more users?** We did not measure this yet. The likely first problem is that the app plans each group for a campus one after the other, and sends each open phone a signal to load its data again.
 
 ## 19. All numbers

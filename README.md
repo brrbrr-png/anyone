@@ -145,7 +145,9 @@ For a newer version, build the website again and restart the server. It adds new
 
 ## Tests
 
-Run `npm test` in `server/`. It starts its own PostgreSQL.
+Run `npm test` in `server/`. It starts its own PostgreSQL. For the website, run `npm test` in `web/`.
+
+GitHub runs both after each push and for each pull request ([`tests.yml`](.github/workflows/tests.yml)). It also builds the website and checks the layout of its code. `npm run format` in `web/` corrects the layout.
 
 | Check | Result on 29 December 2026 |
 |---|---|
@@ -176,6 +178,8 @@ The tests also kill one of two servers in the middle of a request, and compare t
 **Website:** [React](https://react.dev), [Vite](https://vite.dev) and [GSAP](https://gsap.com) for animation. The typefaces are [Special Gothic Expanded One](https://fonts.google.com/specimen/Special+Gothic+Expanded+One) and [Special Gothic](https://github.com/alistairmccready/Special-Gothic) (SIL Open Font License). A few line icons come from [Lucide](https://lucide.dev). The style of the drawings is inspired by [react.gg](https://react.gg). We made all the pictures ourselves with code, and copied none.
 
 **Server:** Node.js and PostgreSQL, with [Express](https://expressjs.com) (web server), [node-postgres](https://node-postgres.com) (database), [Nodemailer](https://nodemailer.com) (email), [web-push](https://github.com/web-push-libs/web-push) (alerts) and [embedded-postgres](https://github.com/leinelissen/embedded-postgres) (development and tests).
+
+**Website tests:** [Vitest](https://vitest.dev), [Testing Library](https://testing-library.com) and [jsdom](https://github.com/jsdom/jsdom). [Prettier](https://prettier.io) keeps the code in one layout.
 
 ## AI tools used
 

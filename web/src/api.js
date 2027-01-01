@@ -2,8 +2,8 @@
 export class ApiError extends Error {
   constructor({ error, message, ...details }) {
     super(message);
-    this.code = error;       // such as TOO_SOON, or OFFLINE when we got no answer
-    this.details = details;  // such as nextFree, the next time that an item is free
+    this.code = error; // such as TOO_SOON, or OFFLINE when we got no answer
+    this.details = details; // such as nextFree, the next time that an item is free
   }
 }
 
@@ -14,16 +14,23 @@ export async function call(method, path, { token, body } = {}) {
   try {
     response = await fetch(`/api${path}`, {
       method,
-      headers: { ...(body && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }) },
+      headers: {
+        ...(body && { 'Content-Type': 'application/json' }),
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
       body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(PATIENCE),
     });
   } catch {
-    throw new ApiError({ error: 'OFFLINE', message: "Can't reach Anyone? right now. Check your internet and try again." });
+    throw new ApiError({
+      error: 'OFFLINE',
+      message: "Can't reach Anyone? right now. Check your internet and try again.",
+    });
   }
   // A proxy in front of the server can answer with a page instead of JSON, for example during a restart.
   const answer = await response.json().catch(() => null);
-  if (!answer) throw new ApiError({ error: 'SERVER_ERROR', message: 'Anyone? is not answering. Try again in a moment.' });
+  if (!answer)
+    throw new ApiError({ error: 'SERVER_ERROR', message: 'Anyone? is not answering. Try again in a moment.' });
   if (!response.ok) throw new ApiError(answer);
   return answer;
 }
@@ -43,7 +50,9 @@ export async function listen(token, onChange, signal) {
         if (done) break;
         if (value.includes('data:')) onChange();
       }
-    } catch { /* the connection broke, so try again below */ }
+    } catch {
+      /* the connection broke, so try again below */
+    }
     if (!signal.aborted) await wait(3000);
   }
 }
