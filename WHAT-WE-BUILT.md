@@ -2,7 +2,7 @@
 
 This file describes the app **as it is now**: each feature, each rule, each special case, and the reason for each decision.
 
-- Last update: 29 December 2026. All 232 server tests pass. An independent review of all rules is done, and the most important problems are fixed. The other problems are **not solved yet**: see "Limits" in `README.md`.
+- Last update: 1 January 2027. All 235 server tests pass. An independent review of all rules is done, and the most important problems are fixed. The other problems are **not solved yet**: see "Limits" in `README.md`.
 - The short version, with the setup, is `README.md`. The document for the judges is `docs/project-document.pdf`, and its source is the HTML file next to it.
 
 **Contents:** 1 The idea · 2 Words · 3 Sign-in · 4 My items · 5 Ask for an item now · 6 Nobody says yes · 7 Open requests · 8 Ask for later · 9 Meet each other · 10 Handover · 11 Return · 12 Late items and the planner · 13 Alerts · 14 Privacy · 15 Reports and admins · 16 Demo · 17 Screens and design · 18 How it is built · 19 All numbers · 20 Ideas that we rejected · 21 Known limits
@@ -54,7 +54,7 @@ A new student gives:
 - **where they live** (a hostel, or "Not in a hostel"). Blocks 1, 2, 3, 4, 7, 8, 12, 13, 21 and 22 are for women, and the other 13 of the 23 blocks are for men. Each person sees only the blocks where they can live
 - **where they spend most of their time**: 1 to 3 places from Library, Academic Blocks 2, 4 and 5, Food Courts 1 and 2, and Student Plaza
 
-They can change the gender and both places later in Account. Accounts that are older than the gender question get it one time.
+They can change both places later in Account, but not the gender. Accounts that are older than the gender question get it one time.
 
 | Case | What the app does |
 |---|---|
@@ -68,7 +68,7 @@ They can change the gender and both places later in Account. Accounts that are o
 | New password after "Forgot password" | All other phones are signed out |
 | An account from before we had passwords | "Forgot password" one time. The account and its items stay |
 | "What can you lend?" | Only a new account gets it, one time, and can skip it. Clothes are not there, because they also need a colour |
-| Someone corrects their gender | They leave a hostel that is for the other gender |
+| Someone chose the wrong gender | Only an admin can correct it, and never their own. Otherwise anyone could switch and see the private items and hostels of the others. The person leaves a hostel that is for the other gender |
 | Stolen database | It has no readable passwords, codes or sign-in keys, only scrambled versions of them |
 | Admins | Their emails are in the server settings (`ADMIN_EMAILS`) before they join, because the app looks at this list only when a new account is made. Nobody can make themselves an admin |
 
@@ -396,6 +396,7 @@ There are two ways to learn about something: an alert on the phone (also when th
 | Free an item | For a pickup that hangs. The borrower gets help to find another item |
 | Add or refuse a suggested item | The full campus can use it, or the student sees that it was refused |
 | Add, rename or remove a hostel | People can choose it at sign-in and for a request. A new one is for women, for men, or for everyone |
+| Correct a gender | For a student who chose the wrong one. The admin types their college email |
 | Decide "returned" or "lost" | It closes a problem, also if nobody reported it |
 
 **Why there are no star ratings:** friends give each other good stars, and one bad star hurts a student who did nothing wrong.
