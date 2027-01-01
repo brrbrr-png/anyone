@@ -5,4 +5,5 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [react()],
   server: { proxy: { '/api': process.env.API_URL ?? 'http://localhost:3000' } },
+  test: { environment: 'jsdom', setupFiles: './test/setup.js', restoreMocks: true, unstubGlobals: true },
 });
