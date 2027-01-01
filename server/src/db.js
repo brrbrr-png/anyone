@@ -20,8 +20,11 @@ export async function applySchema(pool) {
 }
 
 // Gives a database from an earlier version the columns that came later. It does nothing when they are there.
+// Another server can be working at the same time, for example the old one during a deploy. This step and that server can
+// then wait for each other. "transaction" tries again, and without it the new server would not start.
 export async function upgradeSchema(pool) {
-  await pool.query(readFileSync(new URL('../db/details.sql', import.meta.url), 'utf8'));
+  const changes = readFileSync(new URL('../db/details.sql', import.meta.url), 'utf8');
+  await transaction(pool, (db) => db.query(changes));
 }
 
 // Runs several queries as one unit: either all of them are saved or none are.

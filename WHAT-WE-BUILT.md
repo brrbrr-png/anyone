@@ -2,7 +2,7 @@
 
 This file describes the app **as it is now**: each feature, each rule, each special case, and the reason for each decision.
 
-- Last update: 1 January 2027. All 238 server tests pass. An independent review of all rules is done, and the most important problems are fixed. The other problems are **not solved yet**: see "Limits" in `README.md`.
+- Last update: 1 January 2027. All 239 server tests pass. An independent review of all rules is done, and the most important problems are fixed. The other problems are **not solved yet**: see "Limits" in `README.md`.
 - The short version, with the setup, is `README.md`. The document for the judges is `docs/project-document.pdf`, and its source is the HTML file next to it.
 
 **Contents:** 1 The idea · 2 Words · 3 Sign-in · 4 My items · 5 Ask for an item now · 6 Nobody says yes · 7 Open requests · 8 Ask for later · 9 Meet each other · 10 Handover · 11 Return · 12 Late items and the planner · 13 Alerts · 14 Privacy · 15 Reports and admins · 16 Demo · 17 Screens and design · 18 How it is built · 19 All numbers · 20 Ideas that we rejected · 21 Known limits
@@ -447,7 +447,7 @@ There are two ways to learn about something: an alert on the phone (also when th
 
 **More servers.** They can share one database. If one stops, another continues. We tested this with two servers on one computer.
 
-**An old database** gets the new columns when the server starts.
+**An old database** gets the new columns when the server starts. If another server works at that moment, the two can wait for each other, and PostgreSQL stops one of them. The new server then tries again. **Why:** before, it sometimes did not start. The first test run on GitHub found this.
 
 **The address of a visitor.** On Render, three proxies stand between a visitor and the server. The server skips exactly three, so it counts the visitor and not a proxy. **Why:** with a smaller number, all visitors share one limit. With a bigger number, a visitor can invent an address.
 
