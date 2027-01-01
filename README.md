@@ -149,7 +149,7 @@ Run `npm test` in `server/`. It starts its own PostgreSQL.
 
 | Check | Result on 29 December 2026 |
 |---|---|
-| Automatic server tests | 235 of 235 pass |
+| Automatic server tests | 238 of 238 pass |
 | Three people accept one request at the same moment, 20 times, with [`tools/race_check.py`](tools/race_check.py) on a local server and on the live site | Exactly one winner, 20 of 20 each time |
 
 The tests also kill one of two servers in the middle of a request, and compare the planner with a program that tries every possible plan in 500 random cases.
